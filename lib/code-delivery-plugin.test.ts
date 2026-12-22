@@ -3,7 +3,8 @@ import test from 'node:test'
 import { betterAuth } from 'better-auth'
 import { memoryAdapter } from 'better-auth/adapters/memory'
 import { emailOTP } from 'better-auth/plugins'
-import { codeDeliveryPlugin, deliverVerificationLink, describeDeliveryError, trackCodeDelivery } from './code-delivery-plugin.ts'
+import { codeDeliveryPlugin, deliverVerificationLink, trackCodeDelivery } from './code-delivery-plugin.ts'
+import { describeDeliveryError } from './email/delivery-error.ts'
 
 test('a code that could not be delivered is not reported as sent', async () => {
   let failing = true

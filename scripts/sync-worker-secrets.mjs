@@ -57,7 +57,7 @@ export function planSecrets(source, { keepDatabase = false, required = requiredS
   const problems = absent.filter((name) => !kept.includes(name)).map((name) => `${name} is missing`)
   const database = secrets.DATABASE_URL ? describeDatabase(secrets.DATABASE_URL) : {}
   if (database.problem) problems.push(database.problem)
-  if (secrets.SMTP_HOST && !/(^|\.)mailjet\.com$/i.test(secrets.SMTP_HOST)) problems.push('SMTP_HOST must be Mailjet: the Worker sends mail through its HTTPS API')
+  if (secrets.SMTP_HOST && !/(^|\.)(resend|mailjet)\.com$/i.test(secrets.SMTP_HOST)) problems.push('SMTP_HOST must be Resend or Mailjet: the Worker sends mail through their HTTPS API')
   if (source.PRIVATE_SERVICES) problems.push('PRIVATE_SERVICES is set: a Worker cannot reach a private network, so move those services first')
   return { secrets, kept, problems, database: database.label }
 }
