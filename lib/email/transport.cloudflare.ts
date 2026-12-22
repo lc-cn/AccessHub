@@ -1,4 +1,5 @@
 import { requireEmailConfig, type SmtpConfig } from './config.ts'
+import { describeDeliveryError } from './delivery-error.ts'
 import type { EmailMessage } from './index.ts'
 
 const MAILJET_SEND_URL = 'https://api.mailjet.com/v3.1/send'
@@ -53,7 +54,7 @@ export async function sendViaMailjet(
   if (!response.ok || !result?.Messages?.length || failed) {
     const detail = failed?.Errors?.[0]
     const reason = detail?.ErrorMessage || detail?.ErrorCode || result?.ErrorMessage || `HTTP ${response.status}`
-    throw new Error(`Mailjet 邮件发送失败：${reason}`)
+    throw new Error(`Mailjet 邮件发送失败：${describeDeliveryError(new Error(reason))}`)
   }
 }
 
@@ -63,11 +64,14 @@ export async function sendViaResend(
   config: SmtpConfig,
   fetcher: typeof fetch = fetch,
 ): Promise<void> {
-  if (!config.pass) throw new Error('Resend API 发送需要 SMTP_PASS。')
+  const apiKey = config.pass?.trim()
+  if (!apiKey) throw new Error('Resend API 发送需要 SMTP_PASS。')
+  // An invalid header value would be quoted, key included, in the runtime's own error.
+  if (!/^[\x21-\x7e]+$/.test(apiKey)) throw new Error('SMTP_PASS 含有空白或非法字符，请重新填写 Resend API key。')
   const response = await fetcher(RESEND_SEND_URL, {
     method: 'POST',
     headers: {
-      authorization: `Bearer ${config.pass}`,
+      authorization: `Bearer ${apiKey}`,
       'content-type': 'application/json',
       // Resend refuses requests without a User-Agent, and Workers do not add one.
       'user-agent': 'AccessHub',
@@ -82,7 +86,8 @@ export async function sendViaResend(
   })
   const result = await response.json().catch(() => null) as { id?: string; message?: string; name?: string } | null
   if (!response.ok || !result?.id) {
-    throw new Error(`Resend 邮件发送失败：${result?.message || result?.name || `HTTP ${response.status}`}`)
+    const reason = result?.message || result?.name || `HTTP ${response.status}`
+    throw new Error(`Resend 邮件发送失败：${describeDeliveryError(new Error(reason))}`)
   }
 }
 

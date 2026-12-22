@@ -70,6 +70,10 @@ test('reports why Resend refused a message', async () => {
     () => sendViaResend(message, config, async () => Response.json({ statusCode: 403, name: 'validation_error', message: 'domain is not verified' }, { status: 403 })),
     /domain is not verified/,
   )
+  await assert.rejects(
+    () => sendViaResend(message, config, async () => Response.json({ message: 'user@example.com is\nsuppressed' }, { status: 422 })),
+    /：\[address\] is suppressed$/,
+  )
   await assert.rejects(() => sendViaResend(message, config, async () => new Response('error code: 1010', { status: 403 })), /HTTP 403/)
   await assert.rejects(() => sendViaResend(message, config, async () => Response.json({})), /HTTP 200/)
 })
@@ -78,4 +82,12 @@ test('SMTP_HOST selects the provider on Cloudflare', () => {
   assert.equal(selectTransport('smtp.resend.com'), sendViaResend)
   assert.equal(selectTransport('in-v3.mailjet.com'), sendViaMailjet)
   for (const host of ['smtp.example.com', 'notresend.com', 'resend.com.example.com']) assert.throws(() => selectTransport(host), /Resend/)
+})
+
+test('a malformed Resend key is refused without being quoted', async () => {
+  const fetcher: typeof fetch = async (input, init) => { new Request(input, init); return Response.json({ id: 'email-1' }) }
+  for (const pass of ['re_first\nre_second', 're_first re_second', 're_密钥']) {
+    await assert.rejects(() => sendViaResend(message, { ...config, pass }, fetcher), (error: Error) => /SMTP_PASS/.test(error.message) && !error.message.includes('re_'))
+  }
+  await sendViaResend(message, { ...config, pass: 're_first\n' }, fetcher)
 })
