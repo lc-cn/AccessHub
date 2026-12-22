@@ -2,23 +2,22 @@
 
 ## Release
 
-The public site is the Node.js application on the Oracle host. Pushing to
-`master` does not update it: Cloudflare Workers Builds deploys only the rollback
-Worker `accesshub` and `accesshub-commerce`. `accesshub-edge` is deployed by hand
-with `pnpm deploy:edge` when `workers/edge` changes.
+Production deploys are owned by Cloudflare Workers Builds. Both Workers are
+connected to `lc-cn/AccessHub`, listen to `master`, and deploy independently after a
+push:
 
-For every release:
+- `accesshub` builds from the repository root and requires the public build
+  variable `NEXT_PUBLIC_AFDIAN_URL`;
+- `accesshub-commerce` uses `/workers/commerce` as its root directory, runs the
+  Commerce TypeScript check, and deploys with `pnpm run deploy:commerce` from the
+  repository root.
 
-1. Wait for the `verify` check and both Workers Builds checks on the commit.
-2. If the release adds files under `drizzle/`, apply them in order before any new
-   code runs. Workers Builds deploys on merge, so apply them before merging.
-3. Build and install the new version on the Oracle host as described in
-   [Oracle Web deployment](./oracle-deployment.md), then restart `accesshub-web`.
-4. Run the health checks below.
+GitHub Actions runs `.github/workflows/ci.yml` only; it verifies tests and types
+but does not hold Cloudflare credentials or deploy production. Runtime secrets
+remain managed in each Worker's Cloudflare settings.
 
-GitHub Actions only verifies tests and types. It holds no deployment
-credentials. Runtime secrets stay in each Worker's Cloudflare settings and in the
-protected environment file on the Oracle host.
+Database migrations are deliberately not automatic. Apply and verify them before
+merging code that depends on a new schema.
 
 ## Health checks after a release
 
