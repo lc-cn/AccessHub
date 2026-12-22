@@ -30,7 +30,7 @@ function signInFailure(error: object, fallback: string) {
   return "code" in error && error.code === ACCOUNT_DISABLED_CODE ? ACCOUNT_DISABLED_MESSAGE : fallback;
 }
 
-export default function LoginForm({ profileHubEnabled, signInError }: { profileHubEnabled: boolean; signInError: string | null }) {
+export default function LoginForm({ profileHubEnabled, signInError, signedOut, profileHubSignOutUrl }: { profileHubEnabled: boolean; signInError: string | null; signedOut: boolean; profileHubSignOutUrl: string | null }) {
   const [pending, setPending] = useState<
     | "profilehub"
     | "github"
@@ -221,6 +221,20 @@ export default function LoginForm({ profileHubEnabled, signInError }: { profileH
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
             使用{profileHubEnabled ? " ProfileHub、" : ""}邮箱验证码或已绑定的第三方账户登录。
           </p>
+          {signedOut && (
+            <p role="status" className="mt-4 text-xs leading-5 text-muted-foreground">
+              已退出 AccessHub。
+              {profileHubSignOutUrl && (
+                <>
+                  如果这是公用电脑，请
+                  <a href={profileHubSignOutUrl} className="mx-1 font-medium text-foreground/80 underline underline-offset-2 hover:text-primary">
+                    同时退出 ProfileHub
+                  </a>
+                  。
+                </>
+              )}
+            </p>
+          )}
           <div className="mt-9 space-y-3">
             {profileHubEnabled && (
               <button

@@ -35,6 +35,15 @@ export function getProfileHubSecurityUrl(env: Record<string, string | undefined>
   return getProfileHubOAuthConfig(env) ? `${getProfileHubIssuer(env)}/profile?tab=security` : null
 }
 
+/** Signs the user out of ProfileHub, after a confirmation there, and returns to the login page. */
+export function getProfileHubSignOutUrl(env: Record<string, string | undefined> = process.env) {
+  const config = getProfileHubOAuthConfig(env)
+  if (!config?.postLogoutRedirectURI) return null
+  const url = new URL('/oauth/logout', getProfileHubIssuer(env)!)
+  url.search = new URLSearchParams({ client_id: config.clientId!, post_logout_redirect_uri: config.postLogoutRedirectURI }).toString()
+  return url.toString()
+}
+
 export function getProfileHubOAuthConfig(env: Record<string, string | undefined> = process.env): GenericOAuthConfig | null {
   const issuer = getProfileHubIssuer(env)
   const clientId = env.PROFILEHUB_CLIENT_ID?.trim()
