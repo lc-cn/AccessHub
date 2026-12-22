@@ -6,12 +6,12 @@ import { signInErrorText } from "@/lib/account/sign-in-error";
 import { authClient } from "@/lib/auth-client";
 
 function errorText(code: string | null) {
-  if (code === "profilehub_account_mismatch" || code === "account_already_linked_to_different_user") return "你登录的不是当前账户关联的 ProfileHub 账号，请换用原来的账号重试。";
+  if (code === "profilehub_account_mismatch" || code === "account_already_linked_to_different_user") return "你选择的 ProfileHub 账号不是这个 AccessHub 账户绑定的那个。请重新验证，并选择平时登录 AccessHub 用的账号。";
   if (code === "account_not_linked") return "当前账户还没有关联 ProfileHub，请退出后使用 ProfileHub 重新登录。";
   return signInErrorText(code, "验证");
 }
 
-export default function ReauthenticateForm({ next, error }: { next: string; error: string | null }) {
+export default function ReauthenticateForm({ next, error, accountName, request }: { next: string; error: string | null; accountName: string; request: Record<string, string> }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState(errorText(error));
 
@@ -23,7 +23,7 @@ export default function ReauthenticateForm({ next, error }: { next: string; erro
       provider: "profilehub",
       callbackURL: next,
       errorCallbackURL: `/reauthenticate?next=${encodeURIComponent(next)}`,
-      additionalParams: { prompt: "login" },
+      additionalParams: request,
     });
     if (result.error) {
       setPending(false);
@@ -41,7 +41,10 @@ export default function ReauthenticateForm({ next, error }: { next: string; erro
           再次确认是你本人
         </h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          该操作会影响账户安全、凭据或权益。请在 ProfileHub 重新登录一次，完成后会回到这里继续。
+          该操作会影响账户安全、凭据或权益。请到 ProfileHub 用这个账户绑定的账号验证；如果刚登录过，确认授权即可。完成后会回到这里继续。
+        </p>
+        <p className="mt-3 break-all text-sm text-muted-foreground">
+          当前 AccessHub 账户：<strong className="font-medium text-foreground">{accountName}</strong>
         </p>
         <button disabled={pending} onClick={() => void confirm()} className="btn btn-primary mt-6 min-h-12 w-full">
           <KeyRound size={17} />

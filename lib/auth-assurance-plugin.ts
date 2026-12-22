@@ -25,7 +25,7 @@ export async function rememberProfileHubAuthentication(account: StoredAccount, c
 
 /**
  * Records on the session when its user last signed in at ProfileHub. That may be
- * long ago: ProfileHub only asks again when the request says `prompt=login`.
+ * long ago: ProfileHub only asks again when the request limits `max_age`.
  */
 export function strongAuthenticationPlugin() {
   return {

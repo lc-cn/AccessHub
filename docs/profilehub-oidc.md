@@ -42,7 +42,7 @@ IdP 必须配置 RSA PKCS8 私钥；本项目不持有该私钥，使用 Discove
 
 管理 API Key、绑定爱发电、结束其他会话和后台的敏感操作，要求 15 分钟内（`FRESH_SESSION_MAX_AGE_MINUTES`）在 ProfileHub 登录过。会话按 ID Token 的 `auth_time` 记录这个时间；单点登录直接返回时，`auth_time` 是以前的时间，不会算作刚刚登录。
 
-时间过久时，`/reauthenticate` 带 `prompt=login` 跳到 ProfileHub，返回后更新当前会话。必须是当前账户关联的同一个 `sub`；同一浏览器换成别的 ProfileHub 账号会被拒绝。
+时间过久时，`/reauthenticate` 带 `max_age` 和 `login_hint` 跳到 ProfileHub，返回后更新当前会话。`max_age` 是有效时间的三分之二：在此时间内登录过 ProfileHub 就不用再输入密码，剩下的时间留给授权页。`login_hint` 是绑定账号的 `sub`，只用来让 ProfileHub 把这个账号排在前面。是否通过仍以返回的 ID Token 为准：`auth_time` 要够近，而且必须是当前账户关联的同一个 `sub`；同一浏览器换成别的 ProfileHub 账号会被拒绝。
 
 在 ProfileHub 仓库可运行：
 

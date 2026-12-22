@@ -14,6 +14,7 @@ let auth: typeof import('../../lib/auth.ts')['auth']
 let identity: { sub: string; email: string; email_verified: boolean; auth_time?: number } = { sub: '', email: '', email_verified: false }
 let nonce: string | null = null
 let scope = ''
+let request = new URLSearchParams()
 const cookies: Record<string, string> = {}
 
 before(async () => {
@@ -80,6 +81,7 @@ async function roundTrip(path: string, cookie = '', extra: object = {}) {
   const { url } = await start.json() as { url: string }
   assert.equal(start.status, 200)
   const authorize = new URL(url)
+  request = authorize.searchParams
   nonce = authorize.searchParams.get('nonce')
   scope = authorize.searchParams.get('scope') ?? ''
   const callback = new URL(authorize.searchParams.get('redirect_uri')!)
@@ -134,8 +136,9 @@ test('a session remembers when its user last signed in at ProfileHub', async () 
 test('confirming again with the linked account keeps the session and refreshes it', async () => {
   // The email may be unverified or changed: the subject decides.
   identity = { sub: 'sub-admin', email: 'changed@example.test', email_verified: false, auth_time: seconds(0) }
-  const end = await roundTrip('/link-social', cookies.admin, { additionalParams: { prompt: 'login' } })
+  const end = await roundTrip('/link-social', cookies.admin, { additionalParams: { max_age: '600', login_hint: 'sub-admin' } })
   assert.equal(end.searchParams.get('error'), null)
+  assert.deepEqual([request.get('max_age'), request.get('login_hint')], ['600', 'sub-admin'])
   assert.equal(await strongAge('admin'), 0)
   const { rows } = await database.client.query(`SELECT id FROM "session" WHERE "userId" = 'admin'`)
   assert.deepEqual(rows, [{ id: 's-admin' }])
