@@ -23,7 +23,7 @@ const linkable = new Set(['profilehub', 'afdian'])
 function linkErrorText(code: string) {
   if (code === 'account_already_linked_to_different_user') return '这个身份已经绑定在另一个 AccessHub 账户上，不能重复绑定。请换一个身份，或联系管理员处理。'
   if (code === 'access_denied') return '你取消了授权，没有完成绑定。'
-  return '绑定没有完成，请重试。'
+  return `绑定没有完成，请重试。如果仍然失败，请把错误代码告诉管理员：${/^\w{1,60}$/.test(code) ? code : 'unknown'}`
 }
 
 export function ConnectionsList({ identities, linkError, profileHubAvailable, afdianAvailable }: { identities: Identity[]; linkError: string | null; profileHubAvailable: boolean; afdianAvailable: boolean }) {

@@ -1,5 +1,5 @@
 import { betterAuth } from 'better-auth'
-import { getProfileHubOAuthConfig, installProfileHubFetchRouter } from '@/lib/profilehub-oauth'
+import { PROFILEHUB_PROVIDER_ID, getProfileHubOAuthConfig, installProfileHubFetchRouter } from '@/lib/profilehub-oauth'
 import type { GenericOAuthConfig } from 'better-auth/plugins/generic-oauth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError } from 'better-auth/api'
@@ -45,7 +45,9 @@ return betterAuth({
   disabledPaths: CLOSED_AUTH_PATHS,
   trustedOrigins: [...origins, relyingParty.origin],
   socialProviders: { github: { clientId: process.env.GITHUB_CLIENT_ID!, clientSecret: process.env.GITHUB_CLIENT_SECRET! } },
-  account: { accountLinking: { enabled: true, disableImplicitLinking: true, allowDifferentEmails: true, trustedProviders: [AFDIAN_PROVIDER_ID] } },
+  // Trusted providers may be linked by a signed-in user although their email is
+  // unverified. Nothing is ever linked by email: disableImplicitLinking stays on.
+  account: { accountLinking: { enabled: true, disableImplicitLinking: true, allowDifferentEmails: true, trustedProviders: [AFDIAN_PROVIDER_ID, PROFILEHUB_PROVIDER_ID] } },
   session: { freshAge: accountAuthPolicy.freshSessionMaxAgeSeconds },
   rateLimit: accountAuthPolicy.rateLimit,
   databaseHooks: {
