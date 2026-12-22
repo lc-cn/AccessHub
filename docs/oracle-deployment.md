@@ -16,7 +16,8 @@ Caddy routes for `l2cl.link`, `www.l2cl.link` and `origin-accesshub.l2cl.link`, 
 
 Use this only when restoring an earlier Worker version does not help. The Oracle
 release is older: new Afdian orders fail to be stored there, and it lacks the
-security fixes made since. Limit the time spent on it.
+security fixes made since. It also uses its own database, so accounts and orders
+created on the Worker do not appear there. Limit the time spent on it.
 
 1. Start `accesshub-web`. In Cloudflare, remove the `l2cl.link` and `www.l2cl.link` custom domains from
    the `accesshub` Worker. Add proxied A records for both, pointing to the Oracle
@@ -33,10 +34,10 @@ owner's approval, for AccessHub only:
 
 1. Disable `accesshub-web`. Remove its Caddy routes and the
    `origin-accesshub.l2cl.link` DNS record.
-2. Delete `/etc/accesshub/web.env` and the old release directories. Revoke the
-   host's database access. Rotate the database password (in Hyperdrive and
-   `DATABASE_URL`) and `COMMERCE_INTERNAL_SECRET` (in both Workers), since the host
-   held them.
+2. Delete `/etc/accesshub/web.env` and the old release directories. Rotate
+   `COMMERCE_INTERNAL_SECRET` in both Workers, since the host held it. Keep the
+   host's own AccessHub database: it is the only record of orders placed there.
+   Deleting it, or rotating its password, needs the owner's separate approval.
 3. Stop the native QQSign process once no other client calls it, and remove its
    firewall rule.
 4. Delete the `accesshub-edge` Worker, then remove `workers/edge`, the bridge code

@@ -207,6 +207,11 @@ Before merging:
 3. Without `--keep-database`, compare the database it prints with
    `pnpm exec wrangler hyperdrive get <ID>`. They must be the same database. In
    either case, migrations must be applied through `0023`.
+   With `--keep-database`, the Worker database may hold older state. Before the
+   cutover, `outbox_events` must have no `pending`, `failed` or `publishing` rows,
+   because the Commerce schedule delivers them again, and the administrators must
+   all be accounts you recognise. Afterwards, void API keys and redeem codes that
+   were revoked or used on the previous host.
 4. Open `/api/health` and `/login` on the Worker's `workers.dev` address.
 5. Write down the current DNS records of both hostnames for rollback.
 

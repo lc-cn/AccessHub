@@ -42,3 +42,10 @@ test('an unusable database address stops the copy without revealing the password
     assert.doesNotMatch(result.stdout + result.stderr, /hunter2/)
   }
 })
+
+test('a misspelled option stops the copy', () => {
+  const script = fileURLToPath(new URL('../scripts/sync-worker-secrets.mjs', import.meta.url))
+  const result = spawnSync(process.execPath, [script, '--dryrun'], { input: '', encoding: 'utf8' })
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /ERR_PARSE_ARGS_UNKNOWN_OPTION/)
+})

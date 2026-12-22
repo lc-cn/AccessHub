@@ -6,6 +6,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
 
 const CONFIG = new URL('../wrangler.jsonc', import.meta.url)
 const OPTIONAL = ['AFDIAN_OAUTH_CLIENT_ID', 'AFDIAN_OAUTH_CLIENT_SECRET', 'GATEWAY_IDENTITY_SERVICES', 'GATEWAY_MAX_BODY_BYTES']
@@ -62,8 +63,10 @@ export function planSecrets(source, { keepDatabase = false, required = requiredS
 }
 
 function main() {
+  // Unknown options are errors: a misspelled --dry-run must not write.
+  const { values: options } = parseArgs({ options: { 'dry-run': { type: 'boolean' }, 'keep-database': { type: 'boolean' } } })
   const { secrets, kept, problems, database } = planSecrets(parseEnvironmentFile(readFileSync(0, 'utf8')), {
-    keepDatabase: process.argv.includes('--keep-database'),
+    keepDatabase: options['keep-database'],
   })
   console.log(`Settings found: ${Object.keys(secrets).join(', ') || 'none'}`)
   if (kept.length) console.log(`The Worker keeps its own value for: ${kept.join(', ')}`)
@@ -72,7 +75,7 @@ function main() {
     console.error(`Nothing was changed:\n- ${problems.join('\n- ')}`)
     process.exit(1)
   }
-  if (process.argv.includes('--dry-run')) return console.log('Dry run: nothing was changed.')
+  if (options['dry-run']) return console.log('Dry run: nothing was changed.')
   const result = spawnSync('pnpm', ['exec', 'wrangler', 'secret', 'bulk', '--name', 'accesshub'], {
     input: JSON.stringify(secrets),
     stdio: ['pipe', 'inherit', 'inherit'],
