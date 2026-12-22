@@ -69,9 +69,10 @@ AccessHub user, and the `sub` from the user in ProfileHub. Then run this against
 
 ```sql
 BEGIN;
--- Both must return the expected person. The second returns nothing for a new identity.
+-- The first must return the expected person. The second shows what will be replaced.
 SELECT id, name, role FROM "user" WHERE id = '<USER_ID>';
-SELECT "userId", "disabledAt" FROM account WHERE "providerId" = 'profilehub' AND "accountId" = '<SUB>';
+SELECT "userId", "accountId", "disabledAt" FROM account
+WHERE "providerId" = 'profilehub' AND ("accountId" = '<SUB>' OR "userId" = '<USER_ID>');
 
 DELETE FROM session WHERE "userId" IN (
   SELECT "userId" FROM account WHERE "providerId" = 'profilehub' AND "accountId" = '<SUB>'
@@ -84,8 +85,9 @@ VALUES (gen_random_uuid()::text, 'account.identity.linked', 'account', '<USER_ID
 COMMIT;
 ```
 
-Stop with `ROLLBACK` if `disabledAt` is set: that account was disabled in ProfileHub and
-has to be restored there. If the person had already signed in, the empty account they
+Stop with `ROLLBACK` if `disabledAt` is set on any row: that account was disabled in
+ProfileHub and has to be restored there; replacing the row would undo it. While
+`PROFILEHUB_ADMIN_ROLE` is set, an administrator also needs that role in ProfileHub. If the person had already signed in, the empty account they
 got stays without a sign-in; it holds only what was added to it since.
 
 ## Alerts
