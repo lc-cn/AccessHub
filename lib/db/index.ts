@@ -32,10 +32,15 @@ async function connectHyperdrive(connectionString: string) {
  * Drizzle expects a Pool-like client at module initialization time, while
  * Workers only permits database connections inside a request. Hyperdrive
  * already owns the durable connection pool, so create a lightweight pg Client
- * for each operation instead of creating a pg Pool in module scope.
+ * for each operation instead of opening pool connections in module scope.
+ *
+ * It must extend Pool. Drizzle only takes one connection for a transaction from
+ * a Pool, which it recognises by `instanceof` or by class name, and the Worker
+ * build removes class names. Otherwise each statement of a transaction runs on
+ * its own connection, so nothing is atomic or rolled back.
  */
-class RequestScopedPool {
-  async query(query: unknown, values?: unknown): Promise<QueryResult> {
+class RequestScopedPool extends Pool {
+  override async query(query: unknown, values?: unknown): Promise<QueryResult> {
     const connectionString = getHyperdriveConnectionString()
     if (!connectionString) return getNodePool().query(query as never, values as never)
 
@@ -47,7 +52,7 @@ class RequestScopedPool {
     }
   }
 
-  async connect(): Promise<PoolClient> {
+  override async connect(): Promise<PoolClient> {
     const connectionString = getHyperdriveConnectionString()
     if (!connectionString) return getNodePool().connect()
 
@@ -57,7 +62,7 @@ class RequestScopedPool {
   }
 }
 
-export const pool = new RequestScopedPool() as unknown as Pool
+export const pool: Pool = new RequestScopedPool()
 export const db = drizzle(pool, { schema })
 
 type AccessHubDatabase = NodePgDatabase<typeof schema>
