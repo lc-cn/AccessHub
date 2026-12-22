@@ -19,12 +19,11 @@ release is older: new Afdian orders fail to be stored there, and it lacks the
 security fixes made since. It also uses its own database, so accounts and orders
 created on the Worker do not appear there. Limit the time spent on it.
 
-1. Start `accesshub-web`. In Cloudflare, remove the `l2cl.link` and `www.l2cl.link` custom domains from
-   the `accesshub` Worker. Add proxied A records for both, pointing to the Oracle
-   host, as they were before the cutover.
-2. Revert the cutover commit on `master`. Otherwise the next merge moves the
-   domains to the Worker again. The revert also points the `ACCESSHUB` binding of
-   `accesshub-commerce` back to `accesshub-edge`.
+1. Start `accesshub-web`. In Cloudflare, delete the `l2cl.link/*` and
+   `www.l2cl.link/*` Worker routes. The DNS records still point to the host.
+2. Remove `routes` from `wrangler.jsonc` and point the `ACCESSHUB` binding of
+   `accesshub-commerce` back to `accesshub-edge` on `master`. Otherwise the next
+   deployment restores the Worker routes.
 3. Check `/login`, one QQSign call and one Commerce scheduled run.
 
 ## Retirement
