@@ -3,22 +3,19 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Activity, KeyRound, TicketCheck, Zap } from "lucide-react";
-import { ACCOUNT_DISABLED_CODE, ACCOUNT_DISABLED_MESSAGE } from "@/lib/account/disabled-message";
+import { signInErrorText } from "@/lib/account/sign-in-error";
 import { authClient } from "@/lib/auth-client";
 import { safeNextPath } from "@/lib/safe-next-path";
 
-function signInErrorText(code: string | null) {
-  if (!code) return "";
-  if (code === ACCOUNT_DISABLED_CODE) return ACCOUNT_DISABLED_MESSAGE;
+function errorText(code: string | null) {
   if (code === "account_not_linked") return "这个邮箱已有 AccessHub 账户，但无法自动确认是你的。请先在 ProfileHub 验证邮箱再登录；仍然不行时，请联系管理员关联。";
   if (code === "profilehub_account_mismatch") return "这个 AccessHub 账户已经关联了另一个 ProfileHub 账号，请换用原来的账号登录。";
-  if (code === "access_denied") return "你取消了授权，没有登录。";
-  return "登录没有完成，请重试。";
+  return signInErrorText(code, "登录");
 }
 
 export default function LoginForm({ profileHubEnabled, signInError, signedOut, profileHubSignOutUrl }: { profileHubEnabled: boolean; signInError: string | null; signedOut: boolean; profileHubSignOutUrl: string | null }) {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState(signInErrorText(signInError));
+  const [error, setError] = useState(errorText(signInError));
 
   const signIn = async () => {
     setPending(true);
