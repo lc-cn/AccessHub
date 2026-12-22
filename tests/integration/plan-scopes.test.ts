@@ -142,3 +142,15 @@ test('a project reads the entitlements of a ProfileHub user, without plans of ot
   assert.equal((await read('')).status, 400)
   assert.equal((await read('?subject=sub-1', 'ahp_wrong')).status, 401)
 })
+
+test('no user, not even an administrator, reveals permissions of another project', async () => {
+  await database.client.query(`INSERT INTO "permissions" ("id", "code", "name") VALUES ('b-only', 'b.secret', 'B'), ('shared', 'shared.use', 'S'), ('b-service', 'b.service', 'BS'), ('unused', 'unused.code', 'U')`)
+  await database.client.query(`INSERT INTO "plan_permission_grants" ("id", "planId", "permissionId") VALUES ('g1', 'b-pro', 'b-only'), ('g2', 'pro', 'shared'), ('g3', 'pro', 'b-service')`)
+  await database.client.query(`INSERT INTO "api_services" ("id", "projectId", "code", "name", "baseUrl", "requiredPermissionId") VALUES ('b-svc', 'b', 'b-svc', 'B', 'https://b.example', 'b-service')`)
+  const member = await createUser(['pro', 'b-pro'])
+  await database.client.query(`INSERT INTO "account" ("id", "accountId", "providerId", "userId") VALUES ('l-admin', 'sub-admin', 'profilehub', 'admin'), ('l-member', 'sub-member', 'profilehub', $1)`, [member])
+  await database.client.query(`UPDATE "user" SET "role" = 'admin' WHERE "id" = 'admin'`)
+  const read = async (subject: string) => (await (await entitlements(new Request(`https://hub.example/x?subject=${subject}`, { headers: { authorization: `Bearer ${credentials.token}` } }))).json()).permissions
+  assert.deepEqual(await read('sub-admin'), ['service.call', 'shared.use'])
+  assert.deepEqual(await read('sub-member'), ['shared.use'])
+})

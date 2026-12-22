@@ -210,7 +210,7 @@ export async function POST(request: Request) {
       id: randomUUID(), code: `ACCS-${randomBytes(3).toString('hex').toUpperCase()}-${randomBytes(3).toString('hex').toUpperCase()}`,
       kind: sku.kind, planId: sku.planId, credits: sku.credits,
       durationDays: legacyDurationDays(sku.durationValue, sku.durationUnit as 'day' | 'month' | 'quarter' | 'year'),
-      durationValue: sku.durationValue, durationUnit: sku.durationUnit, skuId: sku.id,
+      durationValue: sku.durationValue, durationUnit: sku.durationUnit, skuId: sku.id, projectId: sku.projectId, externalProduct: sku.externalProduct,
     }))
     await db.insert(redeemCodes).values(values)
     await recordActivity({ actorId, action: 'codes.generated', resourceType: 'sku', resourceId: sku.id, detail: `${sku.code} x ${requestedCount}` })

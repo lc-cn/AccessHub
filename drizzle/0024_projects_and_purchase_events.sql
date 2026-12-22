@@ -62,8 +62,12 @@ ALTER TABLE "skus"
 ALTER TABLE "redeem_codes" ALTER COLUMN "kind" SET DEFAULT 'plan';
 ALTER TABLE "orders" ALTER COLUMN "status" SET DEFAULT 'pending';
 
+-- A project product is copied to the code when it is issued, so changing the SKU
+-- later does not change what an already sold code delivers.
 ALTER TABLE "redeem_codes"
   ADD COLUMN "skuId" text,
+  ADD COLUMN "projectId" text,
+  ADD COLUMN "externalProduct" text,
   DROP CONSTRAINT "redeem_codes_kind_valid",
   DROP CONSTRAINT "redeem_codes_payload_valid";
 ALTER TABLE "redeem_codes"
@@ -72,6 +76,8 @@ ALTER TABLE "redeem_codes"
     ("kind" = 'plan' AND "planId" IS NOT NULL AND "credits" IS NULL)
     OR ("kind" = 'credits' AND "planId" IS NULL AND "credits" > 0)
     OR ("kind" = 'external' AND "planId" IS NULL AND "credits" IS NULL AND "skuId" IS NOT NULL
+      AND "projectId" IS NOT NULL AND "externalProduct" IS NOT NULL
       AND "durationUnit" = 'month' AND "durationValue" > 0)
   ),
-  ADD CONSTRAINT "redeem_codes_sku_fk" FOREIGN KEY ("skuId") REFERENCES "skus"("id");
+  ADD CONSTRAINT "redeem_codes_sku_fk" FOREIGN KEY ("skuId") REFERENCES "skus"("id"),
+  ADD CONSTRAINT "redeem_codes_project_fk" FOREIGN KEY ("projectId") REFERENCES "projects"("id");

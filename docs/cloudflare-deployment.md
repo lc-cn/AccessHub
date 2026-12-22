@@ -180,7 +180,12 @@ goes live, and a failure stops the deployment. It needs `DATABASE_URL` as an
 encrypted build variable on `accesshub`, with a direct PostgreSQL address, because
 builds cannot use the Hyperdrive binding. Keep the command out of the build command
 and of non-production deploy commands, which would change the production database
-from a preview. Each file runs in its own transaction and is recorded in
+from a preview.
+
+The build variable belongs to the production build only. Any branch whose build can
+read it can change the production database, so before adding it, confirm that
+non-production branch builds are disabled for `accesshub`; if previews are needed, give
+them a separate database. Each file runs in its own transaction and is recorded in
 `schema_migrations`.
 
 Before the first deployment with this command, check what it will do:

@@ -72,6 +72,10 @@ Database migrations are forward-only: fix data and deploy a corrective migration
 do not drop a newly added integrity constraint during an incident unless it is
 proven to reject valid production writes.
 
+Once a project plan has been sold or granted, do not restore a version from before
+plan scopes: that code ignores the scope and would honour the plan everywhere. Deploy
+a corrective version instead.
+
 ## Afdian orders
 
 An order callback only starts the process. AccessHub then reads the order from

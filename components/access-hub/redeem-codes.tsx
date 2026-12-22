@@ -58,7 +58,7 @@ export function RedeemCodes({ authenticated, isAdmin, skus, onChanged, onSignIn,
       const result = await requestJson<RedeemResult>('/api/redeem', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) })
       setRedeemNotice({ tone: 'success', text: redeemedText(result) })
       setCode(''); await onChanged()
-    } catch (error) { setRedeemNotice({ tone: 'error', text: error instanceof Error ? error.message : '核销失败，请检查兑换码', needsProfileHub: error instanceof HttpError && error.status === 409 }) }
+    } catch (error) { setRedeemNotice({ tone: 'error', text: error instanceof Error ? error.message : '核销失败，请检查兑换码', needsProfileHub: error instanceof HttpError && error.code === 'profilehub_not_linked' }) }
     finally { setRedeeming(false) }
   }
 

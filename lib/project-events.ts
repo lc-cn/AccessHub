@@ -14,6 +14,7 @@ const CLAIM_LEASE_MS = 5 * 60_000
 export const MAX_DELIVERY_ATTEMPTS = 12
 
 export class ProjectEventError extends Error {}
+export class ProjectDisabledError extends ProjectEventError {}
 
 /** A project recognises its users by ProfileHub identity, so a buyer without one cannot be served. */
 export async function findProjectBuyer(tx: Transaction, userId: string) {
@@ -31,8 +32,10 @@ export async function findProjectBuyer(tx: Transaction, userId: string) {
  */
 async function appendEvent(tx: Transaction, input: { projectId: string; type: ProjectEventType; grantId: string; data: PurchaseEventData }) {
   const [project] = await tx.update(projects).set({ lastEventSequence: sql`${projects.lastEventSequence} + 1` })
-    .where(eq(projects.id, input.projectId)).returning({ sequence: projects.lastEventSequence, code: projects.code, name: projects.name, webhookUrl: projects.webhookUrl })
+    .where(eq(projects.id, input.projectId)).returning({ sequence: projects.lastEventSequence, code: projects.code, name: projects.name, webhookUrl: projects.webhookUrl, enabled: projects.enabled })
   if (!project) throw new ProjectEventError('项目不存在')
+  // A disabled project cannot be told about the purchase, so nobody would provide it.
+  if (!project.enabled && input.type === 'purchase.completed') throw new ProjectDisabledError('项目已停用')
   const [event] = await tx.insert(projectEvents).values({
     id: randomUUID(), projectId: input.projectId, sequence: project.sequence, type: input.type, grantId: input.grantId, data: input.data,
     deliveryStatus: project.webhookUrl ? 'pending' : 'pull_only', createdAt: new Date(),
@@ -40,22 +43,23 @@ async function appendEvent(tx: Transaction, input: { projectId: string; type: Pr
   return { id: event.id, projectCode: project.code, projectName: project.name }
 }
 
-export async function recordPurchaseCompleted(tx: Transaction, input: { grantId: string; skuId: string; orderId: string | null; months: number; buyer: PurchaseEventData['buyer'] }) {
-  const [sku] = await tx.select({ code: skus.code, projectId: skus.projectId, product: skus.externalProduct }).from(skus).where(eq(skus.id, input.skuId)).limit(1)
-  if (!sku?.projectId || !sku.product) throw new ProjectEventError('SKU 没有关联项目商品')
+/** `projectId` and `product` come from the redeem code, not from the SKU, which may have changed since the sale. */
+export async function recordPurchaseCompleted(tx: Transaction, input: { grantId: string; skuId: string; projectId: string; product: string; orderId: string | null; months: number; buyer: PurchaseEventData['buyer'] }) {
+  const [sku] = await tx.select({ code: skus.code }).from(skus).where(eq(skus.id, input.skuId)).limit(1)
+  if (!sku) throw new ProjectEventError('SKU 不存在')
   const [order] = input.orderId
     ? await tx.select({ externalOrderId: orders.externalOrderId, provider: paymentProviders.code, amount: orders.amount, currency: orders.currency })
       .from(orders).leftJoin(paymentProviders, eq(paymentProviders.id, orders.providerId)).where(eq(orders.id, input.orderId)).limit(1)
     : []
   const amount = normalizeAmount(order?.amount)
   const event = await appendEvent(tx, {
-    projectId: sku.projectId, type: 'purchase.completed', grantId: input.grantId,
+    projectId: input.projectId, type: 'purchase.completed', grantId: input.grantId,
     data: {
       grantId: input.grantId, orderId: input.orderId, externalOrderId: order?.externalOrderId ?? null, provider: order?.provider ?? null,
-      product: sku.product, skuCode: sku.code, months: input.months, amount, currency: amount === null ? null : order?.currency ?? null, buyer: input.buyer,
+      product: input.product, skuCode: sku.code, months: input.months, amount, currency: amount === null ? null : order?.currency ?? null, buyer: input.buyer,
     },
   })
-  return { ...event, product: sku.product }
+  return event
 }
 
 /** Tells the project to withdraw one grant, for example after a refund handled outside AccessHub. */

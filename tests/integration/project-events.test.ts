@@ -38,7 +38,7 @@ beforeEach(async () => {
 
 const buyer = { issuer: 'https://id.example', subject: 'sub-1' }
 const purchase = (grantId: string = randomUUID(), orderId: string | null = null) =>
-  db.transaction((tx) => events.recordPurchaseCompleted(tx, { grantId, skuId: projectId, orderId, months: 3, buyer }))
+  db.transaction((tx) => events.recordPurchaseCompleted(tx, { grantId, skuId: projectId, projectId, product: 'hosting-basic', orderId, months: 3, buyer }))
 const pullEvents = async (query = '', token = credentials.token) => {
   const response = await pull(new Request(`https://hub.example/api/downstream/v1/events${query}`, { headers: { authorization: `Bearer ${token}` } }))
   return { status: response.status, body: await response.json() }
@@ -64,7 +64,7 @@ test('a reader never sees a later event before an earlier one is committed', asy
   let recorded!: () => void
   const firstRecorded = new Promise<void>((resolve) => { recorded = resolve })
   const first = db.transaction(async (tx) => {
-    await events.recordPurchaseCompleted(tx, { grantId: 'slow', skuId: projectId, orderId: null, months: 3, buyer })
+    await events.recordPurchaseCompleted(tx, { grantId: 'slow', skuId: projectId, projectId, product: 'hosting-basic', orderId: null, months: 3, buyer })
     recorded()
     await held
   })
@@ -77,9 +77,33 @@ test('a reader never sees a later event before an earlier one is committed', asy
   assert.deepEqual((await pullEvents()).body.events.map((event: { sequence: number; data: { grantId: string } }) => [event.sequence, event.data.grantId]), [[1, 'slow'], [2, 'fast']])
 })
 
+test('a code delivers the product it was sold as, even after its SKU changed', async () => {
+  const other = await projectsModule.saveProject({ actorId: 'admin', value: { code: `o-${randomUUID().slice(0, 8)}`, name: 'Other', webhookUrl: null, enabled: true } })
+  await database.client.query(`UPDATE "skus" SET "projectId" = $2, "externalProduct" = 'premium' WHERE "id" = $1`, [projectId, other!.id])
+  await purchase('sold-before')
+  const { body } = await pullEvents()
+  assert.deepEqual(body.events.map((event: { data: { grantId: string; product: string } }) => [event.data.grantId, event.data.product]), [['sold-before', 'hosting-basic']])
+})
+
+test('a project product code must record its project and product', async () => {
+  const insert = (project: string | null, product: string | null) => database.client.query(`INSERT INTO "redeem_codes" ("id", "code", "kind", "durationValue", "durationUnit", "skuId", "projectId", "externalProduct") VALUES ($1, $1, 'external', 3, 'month', $2, $3, $4)`, [randomUUID(), projectId, project, product])
+  await assert.rejects(insert(null, 'hosting-basic'), /redeem_codes_payload_valid/)
+  await assert.rejects(insert(projectId, null), /redeem_codes_payload_valid/)
+  await insert(projectId, 'hosting-basic')
+})
+
+test('a disabled project takes no new purchases but still learns about revocations', async () => {
+  const { id } = await purchase('before')
+  await database.client.query('UPDATE "projects" SET "enabled" = false WHERE "id" = $1', [projectId])
+  await assert.rejects(purchase('after'), events.ProjectDisabledError)
+  await events.revokePurchase({ projectId, eventId: id, actorId: 'admin' })
+  await database.client.query('UPDATE "projects" SET "enabled" = true WHERE "id" = $1', [projectId])
+  assert.deepEqual((await pullEvents()).body.events.map((event: { sequence: number; type: string }) => [event.sequence, event.type]), [[1, 'purchase.completed'], [2, 'purchase.revoked']])
+})
+
 test('a rolled back purchase leaves no event and no gap', async () => {
   await assert.rejects(db.transaction(async (tx) => {
-    await events.recordPurchaseCompleted(tx, { grantId: 'lost', skuId: projectId, orderId: null, months: 3, buyer })
+    await events.recordPurchaseCompleted(tx, { grantId: 'lost', skuId: projectId, projectId, product: 'hosting-basic', orderId: null, months: 3, buyer })
     throw new Error('rollback')
   }), /rollback/)
   await purchase()

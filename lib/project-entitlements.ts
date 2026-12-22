@@ -1,6 +1,6 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, isNotNull } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { account, permissions } from '@/lib/db/schema'
+import { account, apiServices, permissions, planPermissionGrants, subscriptionPlans } from '@/lib/db/schema'
 import { hasPermission, resolveUserPermissions } from '@/lib/permissions'
 import { readDefaultPlans, readPlanCandidates } from '@/lib/plan-policies'
 import { orderPlanCandidates, type PlanPolicy } from '@/lib/plan-scopes'
@@ -21,6 +21,25 @@ function presentPlan(plan: PlanPolicy) {
   }
 }
 
+/**
+ * Codes a project may learn about: those its own services or plans use, and shared
+ * ones that no other project uses. An administrator holds every permission, so
+ * without this filter one project would be told the capabilities of all others.
+ */
+async function readProjectPermissionCatalog(projectId: string) {
+  const [catalog, required, granted] = await Promise.all([
+    db.select({ id: permissions.id, code: permissions.code }).from(permissions).orderBy(permissions.code),
+    db.selectDistinct({ permissionId: apiServices.requiredPermissionId, projectId: apiServices.projectId }).from(apiServices).where(isNotNull(apiServices.requiredPermissionId)),
+    db.selectDistinct({ permissionId: planPermissionGrants.permissionId, projectId: subscriptionPlans.projectId }).from(planPermissionGrants)
+      .innerJoin(subscriptionPlans, eq(subscriptionPlans.id, planPermissionGrants.planId)),
+  ])
+  const uses = [...required, ...granted]
+  return catalog.filter(({ id }) => {
+    const scopes = uses.filter((use) => use.permissionId === id).map((use) => use.projectId)
+    return scopes.includes(projectId) || (scopes.length > 0 && scopes.every((scope) => scope === null))
+  })
+}
+
 /** What a ProfileHub user may use in one project. Plans of other projects are never mentioned. */
 export async function readProjectEntitlements(projectId: string, subject: string) {
   const issuer = getProfileHubIssuer()
@@ -34,7 +53,7 @@ export async function readProjectEntitlements(projectId: string, subject: string
   const [plans, permissionSet, catalog] = await Promise.all([
     readPlanCandidates(db, identity.userId, projectId),
     resolveUserPermissions(db, identity.userId),
-    db.select({ id: permissions.id, code: permissions.code }).from(permissions).orderBy(permissions.code),
+    readProjectPermissionCatalog(projectId),
   ])
   return { issuer, subject, linked: true, plans: plans.map(presentPlan), permissions: catalog.filter((permission) => hasPermission(permissionSet, permission.id, projectId)).map((permission) => permission.code) }
 }

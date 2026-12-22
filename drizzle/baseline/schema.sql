@@ -414,6 +414,8 @@ CREATE TABLE "redeem_codes" (
   "orderId" text,
   "subscriptionId" text,
   "skuId" text,
+  "projectId" text,
+  "externalProduct" text,
   "createdAt" timestamp NOT NULL DEFAULT now(),
   CONSTRAINT "redeem_codes_kind_valid" CHECK ("kind" IN ('plan', 'credits', 'external')),
   CONSTRAINT "redeem_codes_duration_valid" CHECK ("durationValue" = -1 OR "durationValue" > 0),
@@ -422,13 +424,15 @@ CREATE TABLE "redeem_codes" (
     ("kind" = 'plan' AND "planId" IS NOT NULL AND "credits" IS NULL)
     OR ("kind" = 'credits' AND "planId" IS NULL AND "credits" > 0)
     OR ("kind" = 'external' AND "planId" IS NULL AND "credits" IS NULL AND "skuId" IS NOT NULL
+      AND "projectId" IS NOT NULL AND "externalProduct" IS NOT NULL
       AND "durationUnit" = 'month' AND "durationValue" > 0)
   ),
   CONSTRAINT "redeem_codes_plan_fk" FOREIGN KEY ("planId") REFERENCES "subscription_plans"("id"),
   CONSTRAINT "redeem_codes_user_fk" FOREIGN KEY ("redeemedBy") REFERENCES "user"("id") ON DELETE SET NULL,
   CONSTRAINT "redeem_codes_order_fk" FOREIGN KEY ("orderId") REFERENCES "orders"("id") ON DELETE SET NULL,
   CONSTRAINT "redeem_codes_subscription_fk" FOREIGN KEY ("subscriptionId") REFERENCES "subscriptions"("id") ON DELETE SET NULL,
-  CONSTRAINT "redeem_codes_sku_fk" FOREIGN KEY ("skuId") REFERENCES "skus"("id")
+  CONSTRAINT "redeem_codes_sku_fk" FOREIGN KEY ("skuId") REFERENCES "skus"("id"),
+  CONSTRAINT "redeem_codes_project_fk" FOREIGN KEY ("projectId") REFERENCES "projects"("id")
 );
 CREATE INDEX "redeem_codes_order_idx" ON "redeem_codes" ("orderId");
 

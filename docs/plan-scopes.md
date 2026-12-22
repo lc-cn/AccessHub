@@ -61,8 +61,11 @@ curl 'https://your-accesshub.example/api/downstream/v1/entitlements?subject=<Pro
 
 - `plans` 按扣减顺序排列，只包含共享计划和本项目的计划。
 - `limits` 已计入加成，`null` 表示不限。
+- `permissions` 只包含本项目的服务或计划用到的权限，以及没有被其他项目使用的共享权限；管理员也一样。
 - `linked` 为 `false` 表示没有绑定该 ProfileHub 账号的用户，此时只返回默认计划。
 
 ## 升级
 
 部署代码前先执行 `pnpm db:migrate`，它会应用 `0025_plan_scopes_and_bonuses.sql`。已有计划、服务和额度不变，旧版本代码可以在新结构上继续运行。
+
+开始使用项目计划后，不要回滚到此版本之前的代码：旧代码不识别适用范围，会把项目计划当作所有服务都能用的计划。出现问题时请发布修正版本。

@@ -8,7 +8,7 @@ import { activityLogs, creditGrants, creditTransactions, orders, planEntitlement
 import { headers } from 'next/headers'
 import { entitlementExpiresAt, type EntitlementUnit } from '@/lib/entitlements'
 import { transitionSubscription } from '@/lib/subscription-service'
-import { dispatchProjectEvents, findProjectBuyer, recordPurchaseCompleted } from '@/lib/project-events'
+import { dispatchProjectEvents, findProjectBuyer, ProjectDisabledError, recordPurchaseCompleted } from '@/lib/project-events'
 import { dispatchPendingCommerceEvents, enqueueSubscriptionPeriod } from '@/lib/commerce-orchestration'
 
 class RedemptionRejected extends Error {}
@@ -25,17 +25,17 @@ export async function POST(request: Request) {
       .update(redeemCodes)
       .set({ redeemedAt: now, redeemedBy: session.user.id })
       .where(and(eq(redeemCodes.code, code), isNull(redeemCodes.redeemedAt), or(isNull(redeemCodes.expiresAt), gt(redeemCodes.expiresAt, now))))
-      .returning({ id: redeemCodes.id, kind: redeemCodes.kind, planId: redeemCodes.planId, credits: redeemCodes.credits, durationValue: redeemCodes.durationValue, durationUnit: redeemCodes.durationUnit, orderId: redeemCodes.orderId, subscriptionId: redeemCodes.subscriptionId, skuId: redeemCodes.skuId })
+      .returning({ id: redeemCodes.id, kind: redeemCodes.kind, planId: redeemCodes.planId, credits: redeemCodes.credits, durationValue: redeemCodes.durationValue, durationUnit: redeemCodes.durationUnit, orderId: redeemCodes.orderId, subscriptionId: redeemCodes.subscriptionId, skuId: redeemCodes.skuId, projectId: redeemCodes.projectId, externalProduct: redeemCodes.externalProduct })
     if (!item) return { status: 400, body: { error: '兑换码无效、已核销或已过期' }, outboxEventId: null }
 
     if (item.kind === 'external') {
-      if (!item.skuId) throw new Error('external redeem code has no SKU')
+      if (!item.skuId || !item.projectId || !item.externalProduct) throw new Error('external redeem code has no product')
       const buyer = await findProjectBuyer(tx, session.user.id)
       // Throwing rolls the claim back, so the code can still be used after linking.
       if (!buyer) throw new RedemptionRejected('此商品需要先绑定 ProfileHub 账号，请在个人中心的登录身份中绑定后再兑换。')
-      const event = await recordPurchaseCompleted(tx, { grantId: item.id, skuId: item.skuId, orderId: item.orderId, months: item.durationValue, buyer })
+      const event = await recordPurchaseCompleted(tx, { grantId: item.id, skuId: item.skuId, projectId: item.projectId, product: item.externalProduct, orderId: item.orderId, months: item.durationValue, buyer })
       if (item.orderId) await tx.update(orders).set({ userId: session.user.id, updatedAt: now }).where(and(eq(orders.id, item.orderId), isNull(orders.userId)))
-      await tx.insert(activityLogs).values({ id: randomUUID(), actorId: session.user.id, action: 'code.redeemed', resourceType: 'redeem_code', resourceId: item.id, detail: `project:${event.projectCode}:${event.product}` })
+      await tx.insert(activityLogs).values({ id: randomUUID(), actorId: session.user.id, action: 'code.redeemed', resourceType: 'redeem_code', resourceId: item.id, detail: `project:${event.projectCode}:${item.externalProduct}` })
       return { status: 200, body: { ok: true, kind: 'external', project: event.projectName, months: item.durationValue }, outboxEventId: null, projectEventId: event.id }
     }
 
@@ -67,6 +67,7 @@ export async function POST(request: Request) {
   let result: Awaited<typeof redemption>
   try { result = await redemption } catch (error) {
     if (error instanceof RedemptionRejected) return NextResponse.json({ error: error.message, code: 'profilehub_not_linked' }, { status: 409 })
+    if (error instanceof ProjectDisabledError) return NextResponse.json({ error: '对应项目暂停服务，暂时不能兑换。兑换码没有被使用，请稍后再试。', code: 'project_disabled' }, { status: 409 })
     throw error
   }
   const projectEventId = 'projectEventId' in result ? result.projectEventId : null
