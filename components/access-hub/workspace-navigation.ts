@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
+import type { Tone } from '@/components/shell/page-heading'
 import {
   Activity,
   BarChart3,
@@ -27,6 +28,8 @@ export type WorkspaceNavItem = {
   href: string
   active: WorkspaceRoute[]
   icon: LucideIcon
+  /** 分区色，含义见 docs/ui-guidelines.md */
+  tone: Tone
 }
 
 export type WorkspaceNavGroup = {
@@ -40,62 +43,62 @@ export const workspaceNavGroups: WorkspaceNavGroup[] = [
     label: '运营总览',
     admin: true,
     items: [
-      { label: '控制台', description: '业务、流量与待办', href: '/admin', active: ['admin-overview'], icon: LayoutDashboard },
+      { label: '控制台', description: '业务、流量与待办', href: '/admin', active: ['admin-overview'], icon: LayoutDashboard, tone: 'jade' },
     ],
   },
   {
     label: 'API 网关',
     admin: true,
     items: [
-      { label: '服务', description: '上游服务与 API', href: '/admin/services', active: ['services', 'services-new', 'services-edit', 'service-api-new', 'service-api-edit'], icon: Waypoints },
-      { label: '权限', description: '能力与计划授权', href: '/admin/permissions', active: ['permissions', 'permissions-new', 'permissions-edit'], icon: ShieldCheck },
-      { label: '用量统计', description: '调用趋势与用户分析', href: '/admin/usage', active: ['usage'], icon: BarChart3 },
+      { label: '服务', description: '上游服务与 API', href: '/admin/services', active: ['services', 'services-new', 'services-edit', 'service-api-new', 'service-api-edit'], icon: Waypoints, tone: 'aqua' },
+      { label: '权限', description: '能力与计划授权', href: '/admin/permissions', active: ['permissions', 'permissions-new', 'permissions-edit'], icon: ShieldCheck, tone: 'moss' },
+      { label: '用量统计', description: '调用趋势与用户分析', href: '/admin/usage', active: ['usage'], icon: BarChart3, tone: 'coral' },
     ],
   },
   {
     label: '我的空间',
     items: [
-      { label: '概览', description: '权益、用量与升级', href: '/dashboard', active: ['dashboard'], icon: LayoutDashboard },
-      { label: '服务中心', description: '浏览并测试可用 API', href: '/services', active: ['catalog', 'catalog-service', 'catalog-api'], icon: Waypoints },
-      { label: 'API Keys', description: '管理程序调用凭据', href: '/api-keys', active: ['api-keys'], icon: KeyRound },
-      { label: '兑换权益', description: '核销爱发电兑换码', href: '/redeem-codes', active: ['redeem'], icon: Ticket },
-      { label: '个人中心', description: '账户、安全与订单', href: '/account', active: [], icon: UserRound },
+      { label: '概览', description: '权益、用量与升级', href: '/dashboard', active: ['dashboard'], icon: LayoutDashboard, tone: 'jade' },
+      { label: '服务中心', description: '浏览并测试可用 API', href: '/services', active: ['catalog', 'catalog-service', 'catalog-api'], icon: Waypoints, tone: 'aqua' },
+      { label: 'API Keys', description: '管理程序调用凭据', href: '/api-keys', active: ['api-keys'], icon: KeyRound, tone: 'aqua' },
+      { label: '兑换权益', description: '核销爱发电兑换码', href: '/redeem-codes', active: ['redeem'], icon: Ticket, tone: 'amber' },
+      { label: '个人中心', description: '账户、安全与订单', href: '/account', active: [], icon: UserRound, tone: 'rose' },
     ],
   },
   {
     label: '商品与权益',
     admin: true,
     items: [
-      { label: '订阅计划', description: '访问策略与阶梯', href: '/admin/plans', active: ['plans', 'plans-new', 'plans-edit'], icon: Activity },
-      { label: 'SKU 目录', description: '统一商品定义', href: '/admin/skus', active: ['skus', 'skus-new', 'skus-edit'], icon: Boxes },
-      { label: '兑换码', description: '发码与核销台账', href: '/admin/redeem-codes', active: ['codes', 'codes-new'], icon: Ticket },
+      { label: '订阅计划', description: '访问策略与阶梯', href: '/admin/plans', active: ['plans', 'plans-new', 'plans-edit'], icon: Activity, tone: 'amber' },
+      { label: 'SKU 目录', description: '统一商品定义', href: '/admin/skus', active: ['skus', 'skus-new', 'skus-edit'], icon: Boxes, tone: 'amber' },
+      { label: '兑换码', description: '发码与核销台账', href: '/admin/redeem-codes', active: ['codes', 'codes-new'], icon: Ticket, tone: 'amber' },
     ],
   },
   {
     label: '商业中心',
     admin: true,
     items: [
-      { label: '订阅', description: '订阅状态机', href: '/admin/subscriptions', active: ['subscriptions'], icon: Repeat2 },
-      { label: '订单', description: '统一订单与履约', href: '/admin/orders', active: ['orders', 'order-detail'], icon: ReceiptText },
-      { label: '支付', description: 'PSP 交易结果', href: '/admin/payments', active: ['payments'], icon: CreditCard },
-      { label: '用户', description: '账户、权益与活动', href: '/admin/users', active: ['users', 'user-detail'], icon: Users },
+      { label: '订阅', description: '订阅状态机', href: '/admin/subscriptions', active: ['subscriptions'], icon: Repeat2, tone: 'amber' },
+      { label: '订单', description: '统一订单与履约', href: '/admin/orders', active: ['orders', 'order-detail'], icon: ReceiptText, tone: 'amber' },
+      { label: '支付', description: 'PSP 交易结果', href: '/admin/payments', active: ['payments'], icon: CreditCard, tone: 'amber' },
+      { label: '用户', description: '账户、权益与活动', href: '/admin/users', active: ['users', 'user-detail'], icon: Users, tone: 'rose' },
     ],
   },
   {
     label: '支付服务商 · 爱发电',
     admin: true,
     items: [
-      { label: '商品映射', description: '外部商品映射 SKU', href: '/admin/afdian/mappings', active: ['afdian', 'afdian-new', 'afdian-edit'], icon: HeartHandshake },
-      { label: '渠道订单', description: '私信发码闭环', href: '/admin/afdian/orders', active: ['afdian-orders', 'afdian-order-detail'], icon: ReceiptText },
-      { label: 'Webhook 事件', description: '接收与幂等处理', href: '/admin/afdian/events', active: ['afdian-events'], icon: Webhook },
+      { label: '商品映射', description: '外部商品映射 SKU', href: '/admin/afdian/mappings', active: ['afdian', 'afdian-new', 'afdian-edit'], icon: HeartHandshake, tone: 'amber' },
+      { label: '渠道订单', description: '私信发码闭环', href: '/admin/afdian/orders', active: ['afdian-orders', 'afdian-order-detail'], icon: ReceiptText, tone: 'amber' },
+      { label: 'Webhook 事件', description: '接收与幂等处理', href: '/admin/afdian/events', active: ['afdian-events'], icon: Webhook, tone: 'amber' },
     ],
   },
   {
     label: '系统',
     admin: true,
     items: [
-      { label: '运行中心', description: '失败任务与人工恢复', href: '/admin/operations', active: ['operations'], icon: Wrench },
-      { label: '活动日志', description: '关键业务审计', href: '/admin/logs', active: ['logs'], icon: History },
+      { label: '运行中心', description: '失败任务与人工恢复', href: '/admin/operations', active: ['operations'], icon: Wrench, tone: 'moss' },
+      { label: '活动日志', description: '关键业务审计', href: '/admin/logs', active: ['logs'], icon: History, tone: 'coral' },
     ],
   },
 ]
@@ -145,6 +148,6 @@ export function visibleWorkspaceGroups(isAdmin: boolean) {
   return workspaceNavGroups.filter((group) => !group.admin || isAdmin)
 }
 
-export function activeWorkspaceGroup(route: WorkspaceRoute, isAdmin: boolean) {
-  return visibleWorkspaceGroups(isAdmin).find((group) => group.items.some((item) => item.active.includes(route)))
+export function activeWorkspaceItem(route: WorkspaceRoute) {
+  return workspaceNavGroups.flatMap((group) => group.items).find((item) => item.active.includes(route))
 }

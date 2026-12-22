@@ -142,36 +142,33 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
   };
 
   return (
-    <main className="grid min-h-dvh bg-[#f3f6fb] lg:grid-cols-[minmax(0,1.05fr)_minmax(420px,.95fr)]">
+    <main className="grid grid-cols-1 min-h-dvh lg:grid-cols-[minmax(0,1.05fr)_minmax(420px,.95fr)]">
       <Link
         href="/register"
-        className="fixed right-6 top-6 z-10 rounded-xl border border-slate-200 bg-white/90 px-4 py-2.5 text-xs font-medium text-[#3157d5] shadow-sm backdrop-blur hover:bg-white"
+        className="btn btn-secondary fixed! right-4 top-4 z-10 sm:right-6 sm:top-6"
       >
         邮箱注册
       </Link>
-      <section className="relative hidden overflow-hidden bg-[#182238] p-12 text-white lg:flex lg:flex-col xl:p-16">
-        <div className="absolute -left-32 top-1/4 size-96 rounded-full bg-[#3157d5]/25 blur-3xl" />
+      <section className="relative m-3 hidden rounded-3xl overflow-hidden dark deep-card p-12 lg:flex lg:flex-col xl:p-16">
+        <div className="absolute -left-32 top-1/4 size-96 rounded-full bg-primary/25 blur-3xl" />
         <div className="relative flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-xl bg-[#3157d5]">
+          <span className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground">
             <Zap size={18} fill="currentColor" />
           </span>
           <span>
             <strong className="block font-semibold">AccessHub</strong>
-            <span className="text-[10px] tracking-[.15em] text-slate-400">
-              API ACCESS CONTROL
+            <span className="text-2xs text-muted-foreground">
+              API 权限控制台
             </span>
           </span>
         </div>
         <div className="relative my-auto max-w-xl">
-          <p className="text-xs font-medium tracking-[.16em] text-[#91a7f3]">
-            ACCESS BY POLICY
-          </p>
           <h1 className="mt-5 text-5xl font-semibold leading-[1.08] tracking-[-.045em] xl:text-6xl">
             清楚地知道
             <br />
             每一次调用的边界。
           </h1>
-          <p className="mt-6 max-w-md text-sm leading-7 text-slate-300">
+          <p className="mt-6 max-w-md text-sm leading-7 text-muted-foreground">
             登录后查看分钟、每日、每周与每月配额，在需要时通过兑换码升级访问权益。
           </p>
           <div className="mt-12 grid grid-cols-3 gap-3">
@@ -180,7 +177,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
             <Feature icon={<TicketCheck size={17} />} label="权益兑换" />
           </div>
         </div>
-        <p className="relative text-xs text-slate-500">
+        <p className="relative text-xs text-muted-foreground">
           AccessHub 支持 ProfileHub、Passkey 与邮箱登录
         </p>
       </section>
@@ -188,18 +185,18 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
       <section className="flex items-center justify-center px-6 py-12 sm:px-12">
         <div className="w-full max-w-md">
           <div className="mb-12 flex items-center gap-3 lg:hidden">
-            <span className="grid size-10 place-items-center rounded-xl bg-[#3157d5] text-white">
+            <span className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground">
               <Zap size={18} fill="currentColor" />
             </span>
             <strong>AccessHub</strong>
           </div>
-          <p className="text-xs font-medium tracking-wide text-[#3157d5]">
+          <p className="text-xs font-medium text-tone">
             欢迎回来
           </p>
           <h2 className="mt-2 text-3xl font-semibold tracking-[-.035em]">
             登录访问控制台
           </h2>
-          <p className="mt-3 text-sm leading-6 text-slate-500">
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
             使用 Passkey、邮箱验证码或已绑定的第三方账户登录。
           </p>
           <div className="mt-9 space-y-3">
@@ -207,7 +204,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
               <button
                 onClick={() => void signIn("profilehub")}
                 disabled={pending !== null}
-                className="flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                className="btn btn-secondary min-h-12 w-full"
               >
                 <KeyRound size={18} />
                 {pending === "profilehub" ? "正在跳转…" : "使用 ProfileHub 登录"}
@@ -216,7 +213,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
             <button
               onClick={() => void signInWithPasskey()}
               disabled={pending !== null}
-              className="flex h-12 w-full items-center justify-center gap-3 rounded-xl bg-[#182238] text-sm font-medium text-white shadow-[0_16px_36px_rgba(24,34,56,.16)] transition hover:-translate-y-0.5 hover:bg-slate-800 disabled:opacity-60"
+              className="btn btn-primary min-h-12 w-full"
             >
               <Fingerprint size={18} />
               {pending === "passkey"
@@ -228,7 +225,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
               <button
                 onClick={() => void signIn("github")}
                 disabled={pending !== null}
-                className="flex h-12 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                className="btn btn-secondary min-h-12"
               >
                 <GitBranch size={17} />
                 GitHub
@@ -236,36 +233,38 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
               <button
                 onClick={() => void signIn("afdian")}
                 disabled={pending !== null}
-                className="flex h-12 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                className="btn btn-secondary min-h-12"
               >
                 <HeartHandshake size={17} />
                 爱发电
               </button>
             </div>
           </div>
-          <div className="my-6 flex items-center gap-3 text-[11px] text-slate-400">
-            <span className="h-px flex-1 bg-slate-200" />
+          <div className="my-6 flex items-center gap-3 text-2xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
             或使用邮箱
-            <span className="h-px flex-1 bg-slate-200" />
+            <span className="h-px flex-1 bg-border" />
           </div>
-          <div className="mb-3 grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-xs font-medium">
+          <div className="mb-3 grid grid-cols-2 rounded-xl bg-muted p-1 text-xs font-medium">
             <button
               type="button"
+              aria-pressed={emailMode === "otp"}
               onClick={() => {
                 setEmailMode("otp");
                 setError("");
               }}
-              className={`rounded-lg px-3 py-2 ${emailMode === "otp" ? "bg-white text-slate-800 shadow-sm" : "text-slate-400"}`}
+              className={`min-h-10 rounded-lg px-3 transition-colors ${emailMode === "otp" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"}`}
             >
               验证码登录
             </button>
             <button
               type="button"
+              aria-pressed={emailMode === "password"}
               onClick={() => {
                 setEmailMode("password");
                 setError("");
               }}
-              className={`rounded-lg px-3 py-2 ${emailMode === "password" ? "bg-white text-slate-800 shadow-sm" : "text-slate-400"}`}
+              className={`min-h-10 rounded-lg px-3 transition-colors ${emailMode === "password" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"}`}
             >
               密码登录
             </button>
@@ -281,6 +280,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
                 autoComplete="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
+                aria-label="邮箱"
                 placeholder="邮箱"
                 className="access-input h-12 w-full"
               />
@@ -295,6 +295,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
                   onChange={(event) =>
                     setOtp(event.target.value.replace(/\D/g, ""))
                   }
+                  aria-label="6 位验证码"
                   placeholder="6 位验证码"
                   className="access-input h-12 min-w-0 flex-1"
                 />
@@ -302,7 +303,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
                   type="button"
                   disabled={pending !== null || otpCooldown.isCoolingDown}
                   onClick={() => void sendOtp()}
-                  className="rounded-xl border border-slate-200 bg-white px-4 text-xs font-medium text-slate-600 disabled:opacity-60"
+                  className="btn btn-secondary min-h-12 shrink-0"
                 >
                   {pending === "otp-send"
                     ? "发送中…"
@@ -313,7 +314,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
               </div>
               <button
                 disabled={pending !== null || otp.length !== 6}
-                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                className="btn btn-secondary min-h-12 w-full"
               >
                 <Mail size={17} />
                 {pending === "otp-verify" ? "正在验证…" : "使用验证码登录"}
@@ -330,6 +331,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
                 autoComplete="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
+                aria-label="邮箱"
                 placeholder="邮箱"
                 className="access-input h-12 w-full"
               />
@@ -339,12 +341,13 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
                 autoComplete="current-password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
+                aria-label="密码"
                 placeholder="密码"
                 className="access-input h-12 w-full"
               />
               <button
                 disabled={pending !== null}
-                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                className="btn btn-secondary min-h-12 w-full"
               >
                 <KeyRound size={17} />
                 {pending === "email" ? "正在登录…" : "使用邮箱密码登录"}
@@ -353,7 +356,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
                 type="button"
                 disabled={pending !== null}
                 onClick={() => void forgotPassword()}
-                className="w-full text-center text-xs text-slate-400 hover:text-[#3157d5]"
+                className="btn btn-ghost w-full"
               >
                 {pending === "forgot" ? "正在发送重置邮件…" : "忘记密码？"}
               </button>
@@ -361,24 +364,25 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
           )}
           {error && (
             <p
-              className={`mt-4 rounded-xl px-4 py-3 text-xs ${error.includes("已发送") ? "bg-blue-50 text-blue-700" : "bg-rose-50 text-rose-600"}`}
+              role="status"
+              className={`mt-4 rounded-xl px-4 py-3 text-xs ${/已经?发送/.test(error) ? "bg-aqua-soft text-aqua" : "bg-danger-soft text-danger"}`}
             >
               {error}
             </p>
           )}
-          <div className="mt-10 border-t border-slate-200 pt-6">
-            <p className="text-xs leading-5 text-slate-400">
+          <div className="mt-10 border-t border-border pt-6">
+            <p className="text-xs leading-5 text-muted-foreground">
               继续即表示你同意完成身份验证，并同意
               <Link
                 href="/terms"
-                className="mx-1 font-medium text-slate-600 underline underline-offset-2 hover:text-[#3157d5]"
+                className="mx-1 font-medium text-foreground/80 underline underline-offset-2 hover:text-primary"
               >
                 服务条款
               </Link>
               、已阅读
               <Link
                 href="/privacy"
-                className="ml-1 font-medium text-slate-600 underline underline-offset-2 hover:text-[#3157d5]"
+                className="ml-1 font-medium text-foreground/80 underline underline-offset-2 hover:text-primary"
               >
                 隐私政策
               </Link>
@@ -393,9 +397,9 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
 
 function Feature({ icon, label }: { icon: React.ReactNode; label: string }) {
   return (
-    <div className="rounded-xl bg-white/[0.06] p-4">
-      <span className="text-[#91a7f3]">{icon}</span>
-      <p className="mt-3 text-xs text-slate-300">{label}</p>
+    <div className="rounded-xl bg-foreground/10 p-4">
+      <span className="text-primary">{icon}</span>
+      <p className="mt-3 text-xs text-muted-foreground">{label}</p>
     </div>
   );
 }
