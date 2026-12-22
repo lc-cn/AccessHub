@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildMailjetPayload, parseMailAddress, sendViaMailjet } from './transport.cloudflare.ts'
+import { buildMailjetPayload, parseMailAddress, selectTransport, sendViaMailjet, sendViaResend } from './transport.cloudflare.ts'
 import type { EmailMessage } from './index.ts'
 import type { SmtpConfig } from './config.ts'
 
@@ -45,4 +45,37 @@ test('accepts only a successful Mailjet message result', async () => {
     () => sendViaMailjet(message, config, async () => Response.json({ Messages: [{ Status: 'error', Errors: [{ ErrorCode: 'send-0008' }] }] })),
     /send-0008/,
   )
+})
+
+test('sends through Resend with the API key from SMTP_PASS', async () => {
+  let request: Request | undefined
+  await sendViaResend(message, { ...config, host: 'smtp.resend.com', user: 'resend', pass: 're_test' }, async (input, init) => {
+    request = new Request(input, init)
+    return Response.json({ id: 'email-1' })
+  })
+  assert.equal(request?.url, 'https://api.resend.com/emails')
+  assert.equal(request?.headers.get('authorization'), 'Bearer re_test')
+  assert.ok(request?.headers.get('user-agent'))
+  assert.deepEqual(await request?.json(), {
+    from: 'AccessHub <hello@l2cl.link>',
+    to: ['user@example.com'],
+    subject: '测试邮件',
+    html: '<p>HTML</p>',
+    text: '纯文本',
+  })
+})
+
+test('reports why Resend refused a message', async () => {
+  await assert.rejects(
+    () => sendViaResend(message, config, async () => Response.json({ statusCode: 403, name: 'validation_error', message: 'domain is not verified' }, { status: 403 })),
+    /domain is not verified/,
+  )
+  await assert.rejects(() => sendViaResend(message, config, async () => new Response('error code: 1010', { status: 403 })), /HTTP 403/)
+  await assert.rejects(() => sendViaResend(message, config, async () => Response.json({})), /HTTP 200/)
+})
+
+test('SMTP_HOST selects the provider on Cloudflare', () => {
+  assert.equal(selectTransport('smtp.resend.com'), sendViaResend)
+  assert.equal(selectTransport('in-v3.mailjet.com'), sendViaMailjet)
+  for (const host of ['smtp.example.com', 'notresend.com', 'resend.com.example.com']) assert.throws(() => selectTransport(host), /Resend/)
 })

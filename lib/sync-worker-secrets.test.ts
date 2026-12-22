@@ -21,6 +21,7 @@ test('only declared settings are copied and gaps are reported', () => {
   assert.deepEqual(Object.keys(plan.secrets).sort(), [...required].sort())
   assert.deepEqual(planSecrets({ ...source, DATABASE_URL: '' }).problems, ['DATABASE_URL is missing'])
   assert.deepEqual(planSecrets({ ...source, SMTP_PORT: '' }).kept, ['SMTP_PORT'])
+  assert.deepEqual(planSecrets({ ...source, SMTP_HOST: 'smtp.resend.com' }).problems, [])
   assert.equal(planSecrets({ ...source, SMTP_HOST: 'smtp.example.com', PRIVATE_SERVICES: 'A=http://10.0.0.1' }).problems.length, 2)
 })
 

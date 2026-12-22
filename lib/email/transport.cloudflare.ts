@@ -2,6 +2,7 @@ import { requireEmailConfig, type SmtpConfig } from './config.ts'
 import type { EmailMessage } from './index.ts'
 
 const MAILJET_SEND_URL = 'https://api.mailjet.com/v3.1/send'
+const RESEND_SEND_URL = 'https://api.resend.com/emails'
 
 type MailjetAddress = { Email: string; Name?: string }
 type MailjetResponse = {
@@ -56,12 +57,45 @@ export async function sendViaMailjet(
   }
 }
 
+/** SMTP_PASS holds the API key, as it does for Resend's own SMTP server. */
+export async function sendViaResend(
+  message: EmailMessage,
+  config: SmtpConfig,
+  fetcher: typeof fetch = fetch,
+): Promise<void> {
+  if (!config.pass) throw new Error('Resend API 发送需要 SMTP_PASS。')
+  const response = await fetcher(RESEND_SEND_URL, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${config.pass}`,
+      'content-type': 'application/json',
+      // Resend refuses requests without a User-Agent, and Workers do not add one.
+      'user-agent': 'AccessHub',
+    },
+    body: JSON.stringify({
+      from: config.from,
+      to: [message.to],
+      subject: message.subject,
+      html: message.html,
+      text: message.text,
+    }),
+  })
+  const result = await response.json().catch(() => null) as { id?: string; message?: string; name?: string } | null
+  if (!response.ok || !result?.id) {
+    throw new Error(`Resend 邮件发送失败：${result?.message || result?.name || `HTTP ${response.status}`}`)
+  }
+}
+
+/** Workers send over the provider's HTTPS API, so SMTP_HOST selects the provider. */
+export function selectTransport(host: string): typeof sendViaResend {
+  if (/(^|\.)resend\.com$/i.test(host)) return sendViaResend
+  if (/(^|\.)mailjet\.com$/i.test(host)) return sendViaMailjet
+  throw new Error('Cloudflare 邮件传输要求 SMTP_HOST 使用 Resend 或 Mailjet。')
+}
+
 export async function sendWithConfiguredTransport(message: EmailMessage): Promise<void> {
   const config = requireEmailConfig()
-  if (!/(^|\.)mailjet\.com$/i.test(config.host)) {
-    throw new Error('Cloudflare 邮件传输当前要求 SMTP_HOST 使用 Mailjet。')
-  }
-  await sendViaMailjet(message, config)
+  await selectTransport(config.host)(message, config)
 }
 
 export function resetConfiguredTransport(): void {}

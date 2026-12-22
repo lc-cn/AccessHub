@@ -46,7 +46,14 @@ Also configure `BETTER_AUTH_URL`, `SMTP_PORT`, `SMTP_SECURE`, and `FRESH_SESSION
 
 Only set optional Afdian, OAuth, or SMTP values for features that are enabled. Never copy `.env.local` into the Worker bundle.
 
-On Cloudflare, a Mailjet SMTP configuration is sent through Mailjet Send API v3.1 over HTTPS instead of opening an SMTP TCP socket. Keep `SMTP_HOST=in-v3.mailjet.com`; `SMTP_USER` and `SMTP_PASS` are used as the Mailjet API Key and Secret Key. Node deployments continue to use the configured SMTP endpoint through Nodemailer.
+On Cloudflare, mail is sent through the provider's HTTPS API instead of an SMTP TCP socket. `SMTP_HOST` selects the provider; any other host is refused:
+
+| Provider | `SMTP_HOST` | `SMTP_USER` | `SMTP_PASS` |
+|----------|-------------|-------------|-------------|
+| Resend | `smtp.resend.com` | `resend` | API key; "Sending access" is enough |
+| Mailjet | `in-v3.mailjet.com` | API Key | Secret Key |
+
+`SMTP_FROM` must use a domain verified at that provider. `SMTP_PORT` and `SMTP_SECURE` are validated but not used on Cloudflare; set `465` and `true` so the same values also work on Node, which uses the SMTP endpoint through Nodemailer. When switching providers, change all of these together: a mixed set makes every send fail.
 
 ## 3. Apply the database migration
 
@@ -157,7 +164,7 @@ Validate these paths on the `workers.dev` preview URL:
 3. One free API and one billable API through both HTTP and Worker Binding transports.
 4. Upstream timeout/non-200 behavior and the rule that only HTTP 200 consumes usage.
 5. Redeem-code fulfillment, Afdian webhook idempotency, Queue/Workflow progress, DLQ behavior, and private-message delivery.
-6. Password reset and verification email through the configured HTTPS email transport (Mailjet in the current Cloudflare adapter).
+6. Password reset and verification email through the configured HTTPS email transport (Resend or Mailjet).
 
 ### Production Git builds
 

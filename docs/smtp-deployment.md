@@ -11,6 +11,8 @@
 | `SMTP_FROM` | ✅ | - | 发件人邮箱地址（如 `noreply@l2cl.link`） |
 | `SMTP_SECURE` | ❌ | `false` | 是否使用 SSL（`true` 表示 465 端口） |
 
+部署在 Cloudflare 时只支持 Resend 和 Mailjet，变量填法见 [Cloudflare 部署](cloudflare-deployment.md)。
+
 ## 配置行为
 
 系统会自动检测 `SMTP_HOST` 和 `SMTP_FROM` 是否已配置：
