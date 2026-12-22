@@ -6,6 +6,7 @@ import {
   dispatchPendingCommerceEvents,
   fulfillAfdianProviderEvent,
   reconcileSubscriptionPeriod,
+  retryFailedAfdianOrders,
 } from '@/lib/commerce-orchestration'
 import { expireDueSubscriptions } from '@/lib/subscription-service'
 import { recordCommerceDeadLetter } from '@/lib/commerce-operations'
@@ -81,8 +82,8 @@ export async function POST(request: Request) {
       return success(result.outcome, result)
     }
     if (command.type === 'outbox.dispatch') {
-      const result = await dispatchPendingCommerceEvents()
-      return success('dispatched', result)
+      const [result, retriedOrders] = await Promise.all([dispatchPendingCommerceEvents(), retryFailedAfdianOrders()])
+      return success('dispatched', { ...result, retriedOrders })
     }
     if (command.type === 'dead-letter.record') {
       const result = await recordCommerceDeadLetter(command)

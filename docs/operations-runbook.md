@@ -2,22 +2,23 @@
 
 ## Release
 
-Production deploys are owned by Cloudflare Workers Builds. Both Workers are
-connected to `lc-cn/AccessHub`, listen to `master`, and deploy independently after a
-push:
+The public site is the Node.js application on the Oracle host. Pushing to
+`master` does not update it: Cloudflare Workers Builds deploys only the rollback
+Worker `accesshub` and `accesshub-commerce`. `accesshub-edge` is deployed by hand
+with `pnpm deploy:edge` when `workers/edge` changes.
 
-- `accesshub` builds from the repository root and requires the public build
-  variable `NEXT_PUBLIC_AFDIAN_URL`;
-- `accesshub-commerce` uses `/workers/commerce` as its root directory, runs the
-  Commerce TypeScript check, and deploys with `pnpm run deploy:commerce` from the
-  repository root.
+For every release:
 
-GitHub Actions runs `.github/workflows/ci.yml` only; it verifies tests and types
-but does not hold Cloudflare credentials or deploy production. Runtime secrets
-remain managed in each Worker's Cloudflare settings.
+1. Wait for the `verify` check and both Workers Builds checks on the commit.
+2. If the release adds files under `drizzle/`, apply them in order before any new
+   code runs. Workers Builds deploys on merge, so apply them before merging.
+3. Build and install the new version on the Oracle host as described in
+   [Oracle Web deployment](./oracle-deployment.md), then restart `accesshub-web`.
+4. Run the health checks below.
 
-Database migrations are deliberately not automatic. Apply and verify them before
-merging code that depends on a new schema.
+GitHub Actions only verifies tests and types. It holds no deployment
+credentials. Runtime secrets stay in each Worker's Cloudflare settings and in the
+protected environment file on the Oracle host.
 
 ## Health checks after a release
 
@@ -69,3 +70,16 @@ known-good Worker version. Roll back the main and Commerce Workers independently
 Database migrations are forward-only: fix data and deploy a corrective migration;
 do not drop a newly added integrity constraint during an incident unless it is
 proven to reject valid production writes.
+
+## Afdian orders
+
+An order callback only starts the process. AccessHub then reads the order from
+Afdian's `query-order` API and uses that answer for the buyer, amount, months and
+products. This needs `AFDIAN_USER_ID` and `AFDIAN_ADMIN_TOKEN`, the same
+credentials that send redemption messages.
+
+An order that cannot be confirmed grants nothing. Its event shows `failed` with
+the reason, and the 15-minute Commerce schedule retries it for 7 days after it
+was received. After fixing the cause, such as an expired token, wait for the
+next run. Failures without a next attempt, such as a product with no mapping,
+are not retried.

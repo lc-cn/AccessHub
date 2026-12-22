@@ -32,7 +32,11 @@ export function buildRedemptionMessage({ codes, months, siteUrl }: { codes: stri
   return `感谢你在爱发电支持 L2CL！\n\n本次订单兑换码：\n${codeLines}\n\n权益自成功核销之日起 ${months} 个月内有效。请登录 ${siteUrl.replace(/\/$/, '')}/redeem-codes 完成核销。每个兑换码仅可使用一次，请妥善保管。`
 }
 
-export function buildAfdianMessageRequest({ token, userId, recipient, content, timestamp = Math.floor(Date.now() / 1000) }: { token: string; userId: string; recipient: string; content: string; timestamp?: number }) {
-  const params = JSON.stringify({ recipient, content })
-  return { user_id: userId, params, ts: timestamp, sign: signAfdianOpenApi(token, userId, params, timestamp) }
+export function afdianOpenApiRequest({ token, userId, params, timestamp = Math.floor(Date.now() / 1000) }: { token: string; userId: string; params: Record<string, unknown>; timestamp?: number }) {
+  const paramsJson = JSON.stringify(params)
+  return { user_id: userId, params: paramsJson, ts: timestamp, sign: signAfdianOpenApi(token, userId, paramsJson, timestamp) }
+}
+
+export function buildAfdianMessageRequest({ recipient, content, ...credentials }: { token: string; userId: string; recipient: string; content: string; timestamp?: number }) {
+  return afdianOpenApiRequest({ ...credentials, params: { recipient, content } })
 }
