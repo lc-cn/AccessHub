@@ -29,7 +29,7 @@ before(async () => {
     if (path === '/token') {
       const idToken = await new SignJWT({ ...identity, name: 'User', ...(nonce ? { nonce } : {}) })
         .setProtectedHeader({ alg: 'RS256', kid: 'key-1' }).setIssuer(issuer).setAudience('accesshub').setIssuedAt().setExpirationTime('5m').sign(privateKey)
-      return response.end(JSON.stringify({ access_token: 'access', token_type: 'Bearer', expires_in: 300, id_token: idToken, scope: 'openid profile email' }))
+      return response.end(JSON.stringify({ access_token: await new SignJWT({ sub: identity.sub }).setProtectedHeader({ alg: 'RS256', kid: 'key-1' }).setAudience('accesshub').sign(privateKey), token_type: 'Bearer', expires_in: 300, id_token: idToken, scope: 'openid profile email' }))
     }
     response.end(JSON.stringify({
       issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks`, userinfo_endpoint: `${issuer}/userinfo`,
@@ -114,4 +114,20 @@ test('a ProfileHub sign-in asks for the roles and reads them with the new tokens
   assert.ok(scope.split(' ').includes('permissions'))
   const { rows } = await database.client.query(`SELECT "roleCodes" FROM "account" WHERE "accountId" = 'sub-1'`)
   assert.deepEqual(rows[0].roleCodes, ['admin'])
+})
+
+test('ProfileHub tokens are only taken from its callback, not from the request', async () => {
+  const stored = async () => (await database.client.query(`SELECT "accessToken" FROM "account" WHERE "accountId" = 'sub-1'`)).rows[0].accessToken
+  const before = await stored()
+  for (const [path, cookie] of [['/sign-in/social', ''], ['/link-social', sessionCookie]]) {
+    const response = await auth.handler(new Request(`${ORIGIN}/api/auth${path}`, {
+      method: 'POST',
+      // Its own address, so that the sign-in rate limit does not apply.
+      headers: { cookie, origin: ORIGIN, 'cf-connecting-ip': '203.0.113.7', 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: 'profilehub', idToken: { token: 'x.y.z', accessToken: 'other' } }),
+    }))
+    assert.equal(response.status, 403)
+    assert.equal((await response.json() as { code: string }).code, 'PROVIDER_TOKEN_REFUSED')
+  }
+  assert.equal(await stored(), before)
 })

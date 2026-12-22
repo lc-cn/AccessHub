@@ -1,3 +1,4 @@
+import { decodeJwt } from 'jose'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type * as schema from './db/schema.ts'
@@ -123,12 +124,28 @@ async function request(path: string, timeout: number, init: RequestInit) {
   return fetch(new URL(path, issuer), { ...init, redirect: 'manual', signal: AbortSignal.timeout(timeout) })
 }
 
+/**
+ * Whether ProfileHub issued the token to AccessHub for this user. UserInfo
+ * answers with the roles of the application the token was issued to. ProfileHub
+ * verifies the signature when it answers, so reading the claims is enough here.
+ */
+function isOwnToken(accessToken: string, subject: string) {
+  if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(accessToken)) return false
+  try {
+    const { aud, sub } = decodeJwt(accessToken)
+    const audience = [aud].flat()
+    return sub === subject && audience.length === 1 && audience[0] === getProfileHubOAuthConfig()?.clientId
+  } catch { return false }
+}
+
 async function readUserInfo(accessToken: string, subject: string): Promise<string[] | null | 'rejected'> {
+  if (!isOwnToken(accessToken, subject)) return 'rejected'
   const response = await request('/oauth/userinfo', READ_TIMEOUT_MS, { headers: { authorization: `Bearer ${accessToken}` } })
-  if (response.status === 401) return 'rejected'
+  // About this token, unlike a timeout or a rate limit.
+  if (response.status >= 400 && response.status < 500 && ![408, 429].includes(response.status)) return 'rejected'
   if (!response.ok) throw new Error(`UserInfo returned ${response.status}`)
   const claims = await response.json() as { sub?: unknown; role_codes?: unknown }
-  if (claims.sub !== subject) throw new Error('UserInfo is about another user')
+  if (claims.sub !== subject) return 'rejected'
   // Missing when the token was issued without the `permissions` scope.
   if (claims.role_codes === undefined) return null
   if (!Array.isArray(claims.role_codes) || !claims.role_codes.every((code) => typeof code === 'string')) throw new Error('UserInfo has malformed role codes')

@@ -12,10 +12,13 @@ let permissions: typeof import('../../lib/permissions.ts')
 let lists: typeof import('../../lib/admin-lists.ts')
 let db: typeof import('../../lib/db/index.ts').db
 
-/** What ProfileHub knows. Tokens are `<kind>:<subject>:<number>`; a refresh token works once. */
+/** An unsigned stand-in for ProfileHub's access token; the hub below knows which ones it issued. */
+const jwt = (claims: object) => `${[{ alg: 'RS256' }, claims].map((part) => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.')}.c2ln`
+/** What ProfileHub knows. A refresh token is `refresh:<subject>:<number>` and works once. */
 const hub = { down: false, roleCodes: {} as Record<string, string[] | undefined>, access: new Set<string>(), refresh: new Set<string>(), reused: 0, requests: [] as string[], issued: 0 }
-const issue = (kind: 'access' | 'refresh', subject: string) => {
-  const token = `${kind}:${subject}:${hub.issued += 1}`
+const issue = (kind: 'access' | 'refresh', subject: string, aud = 'accesshub') => {
+  const jti = `${kind}:${subject}:${hub.issued += 1}`
+  const token = kind === 'access' ? jwt({ sub: subject, aud, jti }) : jti
   hub[kind].add(token)
   return token
 }
@@ -33,7 +36,7 @@ before(async () => {
     if (request.url === '/oauth/userinfo') {
       const token = request.headers.authorization!.slice('Bearer '.length)
       if (!hub.access.has(token)) return reply(401, { error: 'invalid_token' })
-      const sub = token.split(':')[1]
+      const { sub } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()) as { sub: string }
       return reply(200, { sub, ...(hub.roleCodes[sub] ? { role_codes: hub.roleCodes[sub], roles: ['admin'] } : {}) })
     }
     const form = new URLSearchParams(body)
@@ -124,6 +127,16 @@ test('a refused refresh token ends the role', async () => {
   hub.refresh.clear()
   assert.equal(await state(id), 'sign_in_again')
   assert.equal((await permissions.resolveUserPermissions(db, id)).all, false)
+})
+
+test('a token that is not for AccessHub or not for this user says nothing about the role', async () => {
+  for (const token of [(id: string) => issue('access', id, 'another-app'), () => issue('access', randomUUID()), () => 'not a token\n']) {
+    const id = await createUser({ codes: ['admin'] })
+    await database.client.query(`UPDATE "account" SET "accessToken" = $2, "refreshToken" = NULL WHERE "id" = $1`, [id, token(id)])
+    assert.equal(await state(id), 'sign_in_again')
+    assert.equal((await row(id)).roleCodes, null)
+  }
+  assert.equal(await state(await createUser({ codes: ['admin'] })), 'admin', 'nobody else has to wait because of it')
 })
 
 test('API calls ask about known administrators only', async () => {
