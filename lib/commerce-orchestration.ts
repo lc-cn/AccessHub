@@ -250,6 +250,8 @@ async function fulfillVerifiedOrder(providerEventId: string, queryOrder: typeof 
     kind: skus.kind,
     planId: skus.planId,
     credits: skus.credits,
+    projectId: skus.projectId,
+    externalProduct: skus.externalProduct,
     durationValue: skus.durationValue,
     durationUnit: skus.durationUnit,
   }).from(providerOfferMappings).innerJoin(skus, eq(skus.id, providerOfferMappings.skuId)).where(and(
@@ -297,7 +299,8 @@ async function fulfillVerifiedOrder(providerEventId: string, queryOrder: typeof 
     const codes = grants.flatMap(({ key, benefit, codeCount: count }) => {
       const mapping = storedMappings.find((item) => `afdian-${item.externalOfferType}:${item.externalOfferId}` === key)
       if (!mapping) throw new CommerceCommandError('resolved offer mapping disappeared', true)
-      const durationValue = benefit.kind === 'plan' ? identity.months : benefit.durationValue
+      // A plan runs for the months paid. A project product states its own months per item, repeated for each month paid.
+      const durationValue = benefit.kind === 'plan' ? identity.months : benefit.kind === 'external' ? benefit.durationValue * identity.months : benefit.durationValue
       const durationUnit = benefit.kind === 'plan' ? 'month' as const : benefit.durationUnit
       return Array.from({ length: count }, () => ({ skuId: mapping.skuId, row: {
         id: randomUUID(),
@@ -310,6 +313,9 @@ async function fulfillVerifiedOrder(providerEventId: string, queryOrder: typeof 
         durationUnit,
         orderId,
         subscriptionId: benefit.kind === 'plan' ? randomUUID() : null,
+        skuId: mapping.skuId,
+        projectId: mapping.projectId,
+        externalProduct: mapping.externalProduct,
       } }))
     })
     const values = codes.map((code) => code.row)
@@ -358,7 +364,7 @@ export async function deliverAfdianProviderEvent(providerEventId: string) {
     eq(orders.externalOrderId, providerEvent.externalOrderId),
   )).limit(1)
   if (!order) throw new CommerceCommandError('fulfilled order not found', true)
-  const codes = await db.select({ code: redeemCodes.code }).from(redeemCodes).where(eq(redeemCodes.orderId, order.id))
+  const codes = await db.select({ code: redeemCodes.code, durationValue: redeemCodes.durationValue, durationUnit: redeemCodes.durationUnit }).from(redeemCodes).where(eq(redeemCodes.orderId, order.id))
   if (!codes.length) return { outcome: 'not_requested' as const, orderId: order.id }
   if (!order.externalCustomerId) throw new CommerceCommandError('order has no Afdian recipient', false)
 
@@ -400,7 +406,7 @@ export async function deliverAfdianProviderEvent(providerEventId: string) {
   if (!claim.send) return { outcome: claim.outcome, orderId: order.id }
 
   const siteUrl = process.env.BETTER_AUTH_URL || 'https://l2cl.link'
-  const result = await sendAfdianPrivateMessage(order.externalCustomerId, buildRedemptionMessage({ codes: codes.map((item) => item.code), months: order.termMonths, siteUrl }))
+  const result = await sendAfdianPrivateMessage(order.externalCustomerId, buildRedemptionMessage({ codes, siteUrl }))
   const completedAt = new Date()
   if (result.outcome === 'sent') {
     await db.transaction(async (tx) => {

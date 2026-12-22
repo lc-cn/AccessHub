@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { UNLIMITED } from './entitlements.ts'
 
 export type AfdianMessageStatus = 'pending' | 'sending' | 'sent' | 'failed' | 'unknown' | 'not_requested'
 
@@ -27,9 +28,14 @@ export function signAfdianOpenApi(token: string, userId: string, paramsJson: str
   return createHash('md5').update(`${token}params${paramsJson}ts${timestamp}user_id${userId}`).digest('hex')
 }
 
-export function buildRedemptionMessage({ codes, months, siteUrl }: { codes: string[]; months: number; siteUrl: string }) {
-  const codeLines = codes.map((code) => `- ${code}`).join('\n')
-  return `感谢你在爱发电支持 L2CL！\n\n本次订单兑换码：\n${codeLines}\n\n权益自成功核销之日起 ${months} 个月内有效。请登录 ${siteUrl.replace(/\/$/, '')}/redeem-codes 完成核销。每个兑换码仅可使用一次，请妥善保管。`
+const unitNames: Record<string, string> = { day: '天', month: '个月', quarter: '个季度', year: '年' }
+
+export function buildRedemptionMessage({ codes, siteUrl }: { codes: { code: string; durationValue: number; durationUnit: string }[]; siteUrl: string }) {
+  const terms = codes.map((item) => item.durationValue === UNLIMITED ? '长期' : `${item.durationValue} ${unitNames[item.durationUnit] ?? item.durationUnit}`)
+  const sameTerm = new Set(terms).size === 1
+  const codeLines = codes.map((item, index) => `- ${item.code}${sameTerm ? '' : `（${terms[index]}有效）`}`).join('\n')
+  const validity = !sameTerm ? '每个兑换码的有效期从成功核销之日算起。' : terms[0] === '长期' ? '权益核销后长期有效。' : `权益自成功核销之日起 ${terms[0]}内有效。`
+  return `感谢你在爱发电支持 L2CL！\n\n本次订单兑换码：\n${codeLines}\n\n${validity}请登录 ${siteUrl.replace(/\/$/, '')}/redeem-codes 完成核销。每个兑换码仅可使用一次，请妥善保管。`
 }
 
 export function afdianOpenApiRequest({ token, userId, params, timestamp = Math.floor(Date.now() / 1000) }: { token: string; userId: string; params: Record<string, unknown>; timestamp?: number }) {

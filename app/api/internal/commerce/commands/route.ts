@@ -9,6 +9,7 @@ import {
 } from '@/lib/commerce-orchestration'
 import { retryFailedAfdianOrders } from '@/lib/afdian-order-retry'
 import { expireDueSubscriptions } from '@/lib/subscription-service'
+import { dispatchProjectEvents } from '@/lib/project-events'
 import { recordCommerceDeadLetter } from '@/lib/commerce-operations'
 
 type CommerceCommand =
@@ -82,8 +83,8 @@ export async function POST(request: Request) {
       return success(result.outcome, result)
     }
     if (command.type === 'outbox.dispatch') {
-      const [result, retriedOrders] = await Promise.all([dispatchPendingCommerceEvents(), retryFailedAfdianOrders()])
-      return success('dispatched', { ...result, retriedOrders })
+      const [result, retriedOrders, projectEvents] = await Promise.all([dispatchPendingCommerceEvents(), retryFailedAfdianOrders(), dispatchProjectEvents()])
+      return success('dispatched', { ...result, retriedOrders, projectEvents })
     }
     if (command.type === 'dead-letter.record') {
       const result = await recordCommerceDeadLetter(command)

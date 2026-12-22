@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import { after, before, test } from 'node:test'
-import { createTestSchema, readCatalog, ROOT, runDbInit, type TestSchema } from './database.ts'
+import { createTestSchema, readCatalog, ROOT, runDbInit, runDbMigrate, type TestSchema } from './database.ts'
 import { schemaStatements } from './schema-ddl.ts'
 
 const created: TestSchema[] = []
@@ -35,9 +35,7 @@ const KNOWN_DIFFERENCES = {
   columns: {
     'orders.externalOrderId': { schema: 'text', database: 'text NOT NULL' },
     'orders.providerId': { schema: 'text', database: "text NOT NULL DEFAULT 'psp-afdian'::text" },
-    'orders.status': { schema: "text NOT NULL DEFAULT 'pending'::text", database: "text NOT NULL DEFAULT 'paid'::text" },
     'provider_offer_mappings.providerId': { schema: 'text NOT NULL', database: "text NOT NULL DEFAULT 'psp-afdian'::text" },
-    'redeem_codes.kind': { schema: "text NOT NULL DEFAULT 'plan'::text", database: "text NOT NULL DEFAULT 'group'::text" },
   },
   indexes: {
     commerce_dead_letters_status_idx: {
@@ -62,6 +60,7 @@ const DATABASE_ONLY_INDEXES = [
   'provider_offer_mappings_enabled_idx',
   'redeem_codes_order_idx',
   'subscription_events_subscription_idx',
+  'subscription_plans_name_unique',
   'subscription_plans_rank_unique',
   'subscription_plans_single_default_unique',
 ]
@@ -84,18 +83,26 @@ test('baseline matches lib/db/schema.ts', async () => {
   assert.deepEqual(differences(expected.indexes, actual.indexes), { ...KNOWN_DIFFERENCES.indexes, ...databaseOnly })
 })
 
+/** A schema as deployments had it before migrations were recorded, or up to a later file. */
+async function legacySchema(through = '0023') {
+  const target = await testSchema()
+  await target.client.query(await readFile(new URL('legacy-schema.sql', import.meta.url), 'utf8'))
+  for (const file of (await migrationFiles()).filter((name) => name.slice(0, 4) <= through)) {
+    await target.client.query(await readFile(new URL(`drizzle/${file}`, ROOT), 'utf8')).catch((error) => {
+      throw new Error(`${file}: ${error.message}`)
+    })
+  }
+  return target
+}
+
 test('baseline equals the result of every incremental migration', async () => {
   const files = await migrationFiles()
   const sql = await readFile(new URL('drizzle/baseline/schema.sql', ROOT), 'utf8')
   assert.equal(/^-- baseline-through: (\S+)$/m.exec(sql)?.[1], files.at(-1), 'a migration was added without updating drizzle/baseline/schema.sql')
 
-  const migrated = await testSchema()
-  await migrated.client.query(await readFile(new URL('legacy-schema.sql', import.meta.url), 'utf8'))
-  for (const file of files) {
-    await migrated.client.query(await readFile(new URL(`drizzle/${file}`, ROOT), 'utf8')).catch((error) => {
-      throw new Error(`${file}: ${error.message}`)
-    })
-  }
+  const migrated = await legacySchema()
+  const migration = await runDbMigrate(migrated.url)
+  assert.equal(migration.code, 0, migration.stderr)
   const [expected, actual] = await Promise.all([readCatalog(migrated), readCatalog(baseline)])
   assert.deepEqual(actual.columns, expected.columns)
   assert.deepEqual(actual.indexes, expected.indexes)
@@ -141,11 +148,50 @@ test('concurrent db:init runs initialise the schema exactly once', async () => {
   assert.match(results.find((result) => result.code === 1)!.stderr, /拒绝执行/)
 })
 
-test('db:init never prints credentials', async () => {
+test('db:migrate applies pending files once, also when started twice', async () => {
+  const files = await migrationFiles()
+  const target = await legacySchema()
+  const status = await runDbMigrate(target.url, '--status')
+  assert.match(status.stdout, /待执行：0024_/)
+  assert.equal((await target.client.query("SELECT to_regclass('schema_migrations') AS history")).rows[0].history, null, '--status changes nothing')
+  const results = await Promise.all([runDbMigrate(target.url), runDbMigrate(target.url)])
+  assert.deepEqual(results.map((result) => result.code), [0, 0], results.map((result) => result.stderr).join())
+  const { rows } = await target.client.query('SELECT "name" FROM "schema_migrations" ORDER BY "name" COLLATE "C"')
+  assert.deepEqual(rows.map((row) => row.name), files.filter((name) => name >= '0023'))
+  assert.match((await runDbMigrate(target.url)).stdout, /没有待执行的迁移/)
+})
+
+test('db:migrate has nothing to do after db:init', async () => {
+  const target = await testSchema()
+  assert.equal((await runDbInit(target.url)).code, 0)
+  assert.match((await runDbMigrate(target.url)).stdout, /没有待执行的迁移/)
+})
+
+test('db:migrate refuses empty and outdated schemas', async () => {
+  const [empty, outdated] = await Promise.all([testSchema(), legacySchema('0022')])
+  const results = await Promise.all([empty, outdated].map((target) => runDbMigrate(target.url)))
+  assert.deepEqual(results.map((result) => result.code), [1, 1])
+  assert.match(results[0].stderr, /db:init/)
+  assert.match(results[1].stderr, /手动执行到/)
+})
+
+test('db:migrate rolls back a failing file, and a file applied by hand can be declared', async () => {
+  const files = await migrationFiles()
+  const target = await legacySchema('9999')
+  const failed = await runDbMigrate(target.url)
+  assert.equal(failed.code, 1)
+  assert.match(failed.stderr, /0024_.*已回滚/)
+  assert.equal((await target.client.query("SELECT to_regclass('schema_migrations') AS history")).rows[0].history, null)
+  const declared = await runDbMigrate(target.url, `--applied-through=${files.at(-1)}`)
+  assert.equal(declared.code, 0, declared.stderr)
+})
+
+test('db:init and db:migrate never print credentials', async () => {
   const secret = 'do-not-print-this'
   for (const url of [`postgresql://someone:${secret}@127.0.0.1:1/accesshub`, `postgresql://someone:${secret}@[bad/accesshub`]) {
-    const result = await runDbInit(url)
-    assert.equal(result.code, 1)
-    assert.doesNotMatch(result.stdout + result.stderr, new RegExp(`${secret}|someone`))
+    for (const result of await Promise.all([runDbInit(url), runDbMigrate(url)])) {
+      assert.equal(result.code, 1)
+      assert.doesNotMatch(result.stdout + result.stderr, new RegExp(`${secret}|someone`))
+    }
   }
 })

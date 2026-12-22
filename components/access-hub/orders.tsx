@@ -7,6 +7,7 @@ import type { AdminData, Order } from './types'
 import { BackLink, Empty, FormSkeleton, ListSkeleton, ListToolbar, LoadError, Metric, NoMatches } from './ui'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { requestJson } from '@/lib/http-client'
+import { labelPlanNames } from '@/lib/plan-tier'
 import { useWorkspaceRefresh } from './workspace-data'
 
 type LifecycleState = 'complete' | 'processing' | 'failed' | 'unknown' | 'waiting' | 'unavailable'
@@ -23,7 +24,7 @@ export function Orders({ mode, orderId, provider = 'all' }: { mode: 'list' | 'de
     setLoading(true)
     try {
       const data = await requestJson<AdminData>(`/api/admin/${provider === 'afdian' ? 'afdian-orders' : 'orders'}`, { cache: 'no-store' })
-      setOrders(data.orders ?? [])
+      setOrders((data.orders ?? []).map((order) => ({ ...order, codes: labelPlanNames(order.codes, data.plans) })))
       setError('')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '订单读取失败')
@@ -84,7 +85,7 @@ export function Orders({ mode, orderId, provider = 'all' }: { mode: 'list' | 'de
 
         <section className="px-6 py-7 sm:px-8" aria-labelledby="order-codes-title">
           <div className="flex items-end justify-between gap-4"><div><p className="text-xs font-medium text-tone">权益交付</p><h3 id="order-codes-title" className="mt-1 font-semibold">兑换码与核销</h3></div><span className="text-xs tabular-nums text-muted-foreground">{redeemed} / {selected.codes.length} 已核销</span></div>
-          {selected.codes.length ? <div className="mt-4 space-y-2">{selected.codes.map((code) => <div key={code.id} className="flex flex-col gap-3 rounded-xl bg-muted/60 px-4 py-3 sm:flex-row sm:items-center"><button onClick={() => void copy(code.code)} aria-label={`复制兑换码 ${code.code}`} className="flex min-w-0 flex-1 items-center gap-2 rounded text-left font-mono text-xs tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"><span className="truncate">{code.code}</span><Copy size={12} className={copied === code.code ? 'text-success' : 'text-muted-foreground'}/></button><span className="text-xs text-muted-foreground">{code.planName || `${code.credits?.toLocaleString()} credits`}</span><span className={`w-fit rounded-md px-2 py-1 text-2xs ${code.redeemedAt ? 'bg-success-soft text-success' : 'bg-aqua-soft text-aqua'}`}>{code.redeemedAt ? `已核销 · ${formatDate(code.redeemedAt)}` : '等待核销'}</span></div>)}</div> : <div className="mt-4 rounded-xl bg-muted/60 px-4 py-5 text-sm text-muted-foreground">尚未生成兑换码。可在上方时间线查看当前处理阶段。</div>}
+          {selected.codes.length ? <div className="mt-4 space-y-2">{selected.codes.map((code) => <div key={code.id} className="flex flex-col gap-3 rounded-xl bg-muted/60 px-4 py-3 sm:flex-row sm:items-center"><button onClick={() => void copy(code.code)} aria-label={`复制兑换码 ${code.code}`} className="flex min-w-0 flex-1 items-center gap-2 rounded text-left font-mono text-xs tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"><span className="truncate">{code.code}</span><Copy size={12} className={copied === code.code ? 'text-success' : 'text-muted-foreground'}/></button><span className="text-xs text-muted-foreground">{code.kind === 'external' ? `项目商品 · ${code.durationValue} 个月` : code.planName || `${code.credits?.toLocaleString()} credits`}</span><span className={`w-fit rounded-md px-2 py-1 text-2xs ${code.redeemedAt ? 'bg-success-soft text-success' : 'bg-aqua-soft text-aqua'}`}>{code.redeemedAt ? `已核销 · ${formatDate(code.redeemedAt)}` : '等待核销'}</span></div>)}</div> : <div className="mt-4 rounded-xl bg-muted/60 px-4 py-5 text-sm text-muted-foreground">尚未生成兑换码。可在上方时间线查看当前处理阶段。</div>}
         </section>
       </article>
     </section>

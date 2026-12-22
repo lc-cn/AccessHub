@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import type { Tone } from '@/components/shell/page-heading'
 import {
   Activity,
+  AppWindow,
   BarChart3,
   Boxes,
   CreditCard,
@@ -20,7 +21,7 @@ import {
   Wrench,
 } from 'lucide-react'
 
-export type WorkspaceRoute = 'admin-overview' | 'dashboard' | 'api-keys' | 'redeem' | 'catalog' | 'catalog-service' | 'catalog-api' | 'codes' | 'codes-new' | 'plans' | 'plans-new' | 'plans-edit' | 'skus' | 'skus-new' | 'skus-edit' | 'service-api-new' | 'service-api-edit' | 'services' | 'services-new' | 'services-edit' | 'permissions' | 'permissions-new' | 'permissions-edit' | 'usage' | 'subscriptions' | 'orders' | 'order-detail' | 'payments' | 'users' | 'user-detail' | 'operations' | 'logs' | 'afdian' | 'afdian-new' | 'afdian-edit' | 'afdian-orders' | 'afdian-order-detail' | 'afdian-events'
+export type WorkspaceRoute = 'admin-overview' | 'dashboard' | 'api-keys' | 'redeem' | 'catalog' | 'catalog-service' | 'catalog-api' | 'codes' | 'codes-new' | 'plans' | 'plans-new' | 'plans-edit' | 'skus' | 'skus-new' | 'skus-edit' | 'projects' | 'projects-new' | 'projects-edit' | 'service-api-new' | 'service-api-edit' | 'services' | 'services-new' | 'services-edit' | 'permissions' | 'permissions-new' | 'permissions-edit' | 'usage' | 'subscriptions' | 'orders' | 'order-detail' | 'payments' | 'users' | 'user-detail' | 'operations' | 'logs' | 'afdian' | 'afdian-new' | 'afdian-edit' | 'afdian-orders' | 'afdian-order-detail' | 'afdian-events'
 
 export type WorkspaceNavItem = {
   label: string
@@ -72,6 +73,7 @@ export const workspaceNavGroups: WorkspaceNavGroup[] = [
       { label: '订阅计划', description: '访问策略与阶梯', href: '/admin/plans', active: ['plans', 'plans-new', 'plans-edit'], icon: Activity, tone: 'amber' },
       { label: 'SKU 目录', description: '统一商品定义', href: '/admin/skus', active: ['skus', 'skus-new', 'skus-edit'], icon: Boxes, tone: 'amber' },
       { label: '兑换码', description: '发码与核销台账', href: '/admin/redeem-codes', active: ['codes', 'codes-new'], icon: Ticket, tone: 'amber' },
+      { label: '项目', description: '接收购买事件的应用', href: '/admin/projects', active: ['projects', 'projects-new', 'projects-edit'], icon: AppWindow, tone: 'aqua' },
     ],
   },
   {
@@ -112,13 +114,16 @@ export const workspaceRouteMeta: Record<WorkspaceRoute, { eyebrow: string; title
   'catalog-service': { eyebrow: '服务中心 / 服务', title: '服务详情', description: '查看服务能力及其公开 API 端点。' },
   'catalog-api': { eyebrow: '服务中心 / API', title: 'API 详情', description: '查看请求契约、计费次数并发起一次测试调用。' },
   codes: { eyebrow: '商品与权益 / 兑换码', title: '兑换码台账', description: '查询、筛选并追踪已经签发的兑换码。', admin: true },
-  'codes-new': { eyebrow: '商品与权益 / 兑换码', title: '生成兑换码', description: '根据 SKU 签发一批订阅权益或 Credits 兑换码。', admin: true },
+  'codes-new': { eyebrow: '商品与权益 / 兑换码', title: '生成兑换码', description: '根据 SKU 签发一批订阅权益、Credits 或项目商品兑换码。', admin: true },
   plans: { eyebrow: '商品与权益 / 策略', title: '订阅计划', description: '管理访问频率、周期配额与默认兜底策略。', admin: true },
   'plans-new': { eyebrow: '商品与权益 / 订阅计划', title: '新建订阅计划', description: '创建一个新的 API 访问阶梯。', admin: true },
   'plans-edit': { eyebrow: '商品与权益 / 订阅计划', title: '编辑订阅计划', description: '调整计划能力及其在权益阶梯中的位置。', admin: true },
   skus: { eyebrow: '商品与权益 / 目录', title: 'SKU 目录', description: '维护平台可售权益；支付服务商只映射到 SKU。', admin: true },
-  'skus-new': { eyebrow: '商品与权益 / SKU', title: '新增 SKU', description: '创建计划商品或 Credits 增量包。', admin: true },
+  'skus-new': { eyebrow: '商品与权益 / SKU', title: '新增 SKU', description: '创建计划商品、Credits 增量包或项目商品。', admin: true },
   'skus-edit': { eyebrow: '商品与权益 / SKU', title: '编辑 SKU', description: '调整商品定义、权益周期与在售状态。', admin: true },
+  projects: { eyebrow: '商品与权益 / 下游应用', title: '项目', description: '管理接收购买事件的下游应用，以及它们的凭据和通知地址。', admin: true },
+  'projects-new': { eyebrow: '商品与权益 / 项目', title: '新增项目', description: '登记一个由自己开通服务的下游应用。', admin: true },
+  'projects-edit': { eyebrow: '商品与权益 / 项目', title: '项目详情', description: '维护接入设置与凭据，查看购买事件的投递情况。', admin: true },
   services: { eyebrow: 'API 网关 / 服务', title: '服务', description: '配置真实上游服务、鉴权信息和可供用户调用的 API。', admin: true },
   'services-new': { eyebrow: 'API 网关 / 服务', title: '新增服务', description: '连接一个真实上游服务并安全保存鉴权信息。', admin: true },
   'services-edit': { eyebrow: 'API 网关 / 服务', title: '服务详情', description: '维护服务连接、鉴权方式及其 API 目录。', admin: true },

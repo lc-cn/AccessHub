@@ -166,14 +166,36 @@ verification-only CI. Connect the same `lc-cn/AccessHub` repository to both Work
 
 | Worker | Root directory | Build command | Deploy command |
 | --- | --- | --- | --- |
-| `accesshub` | `/` | `pnpm run build:vinext` | `pnpm exec wrangler deploy --config dist/server/wrangler.json` |
+| `accesshub` | `/` | `pnpm run build:vinext` | `pnpm db:migrate && pnpm exec wrangler deploy --config dist/server/wrangler.json` |
 | `accesshub-commerce` | `/workers/commerce` | `pnpm --dir ../.. exec tsc --noEmit -p workers/commerce/tsconfig.json` | `pnpm --dir ../.. run deploy:commerce` |
 
 Use `master` as the production branch. Keep non-production branch builds disabled
 until their preview bindings and secrets are provisioned. Configure
 `NEXT_PUBLIC_AFDIAN_URL` as a build variable on `accesshub`; Commerce requires no
-build-time secret. Runtime secrets belong in each Worker's Runtime variables and
-secrets section, not in Workers Builds or GitHub.
+build-time secret. Apart from the database URL below, runtime secrets belong in
+each Worker's Runtime variables and secrets section, not in Workers Builds or GitHub.
+
+`pnpm db:migrate` applies the pending files under `drizzle/` before the new version
+goes live, and a failure stops the deployment. It needs `DATABASE_URL` as an
+encrypted build variable on `accesshub`, with a direct PostgreSQL address, because
+builds cannot use the Hyperdrive binding. Keep the command out of the build command
+and of non-production deploy commands, which would change the production database
+from a preview.
+
+The build variable belongs to the production build only. Any branch whose build can
+read it can change the production database, so before adding it, confirm that
+non-production branch builds are disabled for `accesshub`; if previews are needed, give
+them a separate database. Each file runs in its own transaction and is recorded in
+`schema_migrations`.
+
+Before the first deployment with this command, check what it will do:
+
+```bash
+DATABASE_URL=postgresql://... pnpm db:migrate --status
+```
+
+It only accepts a database that is at `0023` or later; see
+[Database integrity rollout](database-integrity.md#fresh-databases-the-baseline).
 
 ## 7. Cut over the production domain
 

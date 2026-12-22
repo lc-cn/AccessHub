@@ -13,6 +13,7 @@ type ServiceCatalogRow = {
   serviceDescription: string
   serviceIntroduce: string
   requiredPermissionId: string | null
+  projectId: string | null
   apiCode: string
   apiName: string
   apiDescription: string
@@ -33,6 +34,7 @@ function isServiceCatalog(value: unknown): value is ServiceCatalogRow[] {
       && typeof item.serviceDescription === 'string'
       && typeof item.serviceIntroduce === 'string'
       && (item.requiredPermissionId === null || typeof item.requiredPermissionId === 'string')
+      && (item.projectId === null || typeof item.projectId === 'string')
       && typeof item.apiCode === 'string'
       && typeof item.apiName === 'string'
       && typeof item.apiDescription === 'string'
@@ -55,7 +57,7 @@ export async function GET() {
       validate: isServiceCatalog,
       load: () => withRequestDatabase((database) => database.select({
         serviceCode: apiServices.code, serviceName: apiServices.name, serviceDescription: apiServices.description, serviceIntroduce: apiServices.introduce,
-        requiredPermissionId: apiServices.requiredPermissionId,
+        requiredPermissionId: apiServices.requiredPermissionId, projectId: apiServices.projectId,
         apiCode: serviceApis.code, apiName: serviceApis.name, apiDescription: serviceApis.description, apiAccept: serviceApis.accept, apiRequestBodyExample: serviceApis.requestBodyExample,
         method: serviceApis.method, methods: serviceApis.methods, parameters: serviceApis.parameters, usageUnits: serviceApis.usageUnits,
       }).from(apiServices).innerJoin(serviceApis, eq(serviceApis.serviceId, apiServices.id))
@@ -63,7 +65,7 @@ export async function GET() {
         .orderBy(asc(apiServices.name), asc(serviceApis.name))),
     }),
   ])
-  const rows = candidates.filter((row) => hasPermission(permissionSet, row.requiredPermissionId))
+  const rows = candidates.filter((row) => hasPermission(permissionSet, row.requiredPermissionId, row.projectId))
   const services = Array.from(new Set(rows.map((row) => row.serviceCode))).map((code) => {
     const matching = rows.filter((row) => row.serviceCode === code)
     return { code, name: matching[0]?.serviceName, description: matching[0]?.serviceDescription, introduce: matching[0]?.serviceIntroduce, apis: matching.map((row) => ({ code: row.apiCode, name: row.apiName, description: row.apiDescription, accept: row.apiAccept, requestBodyExample: row.apiRequestBodyExample, method: row.method, methods: row.methods, path: `/api/gateway/${code}/${row.apiCode}`, parameters: row.parameters, usageUnits: row.usageUnits })) }

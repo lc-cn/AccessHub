@@ -4,7 +4,7 @@
 
 AccessHub 是面向 API 服务提供者的可自行部署的管理平台。管理员配置上游服务、接口和访问规则，用户在工作台获取 API Key、查看权益并测试接口；请求经过统一网关进行身份校验、权限检查、配额预留和用量结算。
 
-[部署文档](docs/cloudflare-deployment.md) · [项目接入](docs/project-integration.md) · [身份接入](docs/profilehub-oidc.md) · [领域模型](CONTEXT.md) · [Issues](https://github.com/lc-cn/AccessHub/issues) · [Apache-2.0](LICENSE)
+[部署文档](docs/cloudflare-deployment.md) · [项目接入](docs/project-integration.md) · [购买事件](docs/purchase-events.md) · [计划范围](docs/plan-scopes.md) · [身份接入](docs/profilehub-oidc.md) · [领域模型](CONTEXT.md) · [Issues](https://github.com/lc-cn/AccessHub/issues) · [Apache-2.0](LICENSE)
 
 ## 能做什么
 
@@ -82,7 +82,7 @@ GitHub 登录回调为 `http://localhost:3000/api/auth/callback/github`。
 pnpm db:init
 ```
 
-该命令读取 `DATABASE_URL`（环境变量优先，其次是 `.env.local`），在单个事务中按 [基线 SQL](drizzle/baseline/schema.sql) 建出当前完整结构；目标 schema 已有任何表时会拒绝执行，不改动已有数据。数据库时区应为 UTC。已有数据的库不要使用它，应按编号手动执行 `drizzle/` 下尚未应用的增量 SQL，见 [数据库完整性说明](docs/database-integrity.md)。
+该命令读取 `DATABASE_URL`（环境变量优先，其次是 `.env.local`），在单个事务中按 [基线 SQL](drizzle/baseline/schema.sql) 建出当前完整结构；目标 schema 已有任何表时会拒绝执行，不改动已有数据。数据库时区应为 UTC。已有数据的库不要使用它，应使用 `pnpm db:migrate` 升级，见 [数据库完整性说明](docs/database-integrity.md)。
 
 然后启动开发服务：
 
@@ -126,6 +126,7 @@ pnpm dev
 | `pnpm test`         | 业务及 Commerce Worker 测试  |
 | `pnpm test:integration` | 数据库集成测试，需要 `TEST_DATABASE_URL` 指向可丢弃的 PostgreSQL 数据库 |
 | `pnpm db:init`      | 初始化空数据库               |
+| `pnpm db:migrate`   | 升级已有数据库               |
 | `pnpm typecheck`    | 类型生成、检查及 vinext 构建 |
 
 页面与接口位于 `app/`，核心业务规则位于 `lib/`，异步商业流程位于 `workers/commerce/`，数据库迁移位于 `drizzle/`。

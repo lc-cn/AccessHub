@@ -7,6 +7,7 @@ import type { ActivityLog, AdminData, AdminUser, Payment, ProviderEvent, Subscri
 import { Empty, ListSkeleton, LoadError, NoMatches, SearchField } from './ui'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { requestJson } from '@/lib/http-client'
+import { labelPlanNames } from '@/lib/plan-tier'
 import { useWorkspaceRefresh } from './workspace-data'
 
 type Resource = 'subscriptions' | 'payments' | 'users' | 'logs' | 'afdian-events'
@@ -29,7 +30,7 @@ export function CommerceResources({ resource }: { resource: Resource }) {
   useWorkspaceRefresh(load)
   const config = meta[resource]
   const rows = useMemo(() => {
-    const source = resource === 'subscriptions' ? data?.subscriptions : resource === 'payments' ? data?.payments : resource === 'users' ? data?.users : resource === 'logs' ? data?.logs : data?.providerEvents
+    const source = resource === 'subscriptions' ? data && labelPlanNames(data.subscriptions, data.plans) : resource === 'payments' ? data?.payments : resource === 'users' ? data?.users : resource === 'logs' ? data?.logs : data?.providerEvents
     return (source ?? []).filter((row) => !query || JSON.stringify(row).toLowerCase().includes(query.toLowerCase()))
   }, [data, query, resource])
   const transition = async (subscriptionId: string, status: Subscription['status']) => {

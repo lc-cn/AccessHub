@@ -9,7 +9,7 @@ let commerce: typeof import('../../lib/commerce-orchestration.ts')
 let retries: typeof import('../../lib/afdian-order-retry.ts')
 const realFetch = globalThis.fetch
 /** Outcome of the next private messages; nothing in this file reaches Afdian. */
-let messages = { accepted: true, sent: 0 }
+let messages = { accepted: true, sent: 0, last: '' }
 
 before(async () => {
   database = await createTestSchema()
@@ -18,7 +18,7 @@ before(async () => {
   process.env.DATABASE_URL = database.url
   process.env.AFDIAN_USER_ID = 'creator'
   process.env.AFDIAN_ADMIN_TOKEN = 'secret'
-  globalThis.fetch = (async () => { messages.sent += 1; return Response.json(messages.accepted ? { ec: 200 } : { ec: 500, em: 'busy' }) }) as typeof fetch
+  globalThis.fetch = (async (_url: string, init: RequestInit) => { messages.sent += 1; messages.last = decodeURIComponent(String(init.body));  return Response.json(messages.accepted ? { ec: 200 } : { ec: 500, em: 'busy' }) }) as typeof fetch
   commerce = await import('../../lib/commerce-orchestration.ts')
   retries = await import('../../lib/afdian-order-retry.ts')
   await database.client.query(`INSERT INTO "user" ("id", "name", "email") VALUES ('admin', 'Admin', 'admin')`)
@@ -27,7 +27,7 @@ before(async () => {
   await database.client.query(`INSERT INTO "provider_offer_mappings" ("id", "providerId", "externalOfferType", "externalOfferId", "skuId") VALUES ('m1', 'psp-afdian', 'sku', 'premium', 'sku-pro'), ('m2', 'psp-afdian', 'sku', 'pack', 'sku-pack')`)
 })
 after(() => { globalThis.fetch = realFetch; return database?.drop() })
-beforeEach(() => { messages = { accepted: true, sent: 0 } })
+beforeEach(() => { messages = { accepted: true, sent: 0, last: '' } })
 
 type Order = Record<string, unknown> & { out_trade_no: string }
 const paidOrder = (outTradeNo: string, changes: Record<string, unknown> = {}): Order => ({ out_trade_no: outTradeNo, status: 2, user_id: 'buyer', plan_id: 'shop', month: 1, total_amount: '30.00', sku_detail: [{ sku_id: 'premium', count: 1 }], ...changes })
@@ -54,6 +54,19 @@ test('an order with several products grants each product once per purchased item
   const { rows: [log] } = await database.client.query(`SELECT "detail" FROM "activity_logs" WHERE "action" = 'order.received'`)
   assert.match(log.detail, /postcard/)
   assert.equal((await commerce.fulfillAfdianProviderEvent(providerEventId, afdian(null))).duplicate, true, 'a fulfilled order is not queried again')
+})
+
+test('a project product keeps the product it was sold as, and its message states the full term', async () => {
+  await database.client.query(`INSERT INTO "projects" ("id", "code", "name") VALUES ('shop', 'shop', 'Shop')`)
+  await database.client.query(`INSERT INTO "skus" ("id", "code", "name", "kind", "projectId", "externalProduct", "durationValue", "durationUnit") VALUES ('sku-host', 'HOST', 'Host', 'external', 'shop', 'hosting', 3, 'month')`)
+  await database.client.query(`INSERT INTO "provider_offer_mappings" ("id", "providerId", "externalOfferType", "externalOfferId", "skuId") VALUES ('m3', 'psp-afdian', 'sku', 'host', 'sku-host')`)
+  const order = paidOrder('order-project', { month: 2, sku_detail: [{ sku_id: 'host', count: 1 }] })
+  const id = await receive(order)
+  const { orderId } = await commerce.fulfillAfdianProviderEvent(id, afdian(order))
+  const { rows } = await database.client.query('SELECT "projectId", "externalProduct", "durationValue" FROM "redeem_codes" WHERE "orderId" = $1', [orderId])
+  assert.deepEqual(rows, [{ projectId: 'shop', externalProduct: 'hosting', durationValue: 6 }])
+  await commerce.deliverAfdianProviderEvent(id)
+  assert.match(messages.last, /6 个月内有效/)
 })
 
 test('an order unknown to Afdian grants nothing and is retried later', async () => {
@@ -112,7 +125,7 @@ test('a message that failed is sent by a later run, exactly once', async () => {
   messages.accepted = false
   await age('orders', 'externalOrderId', 'order-message', '30 minutes')
   assert.deepEqual(await retries.retryFailedAfdianOrders(), { completed: 0, failed: 1 })
-  messages = { accepted: true, sent: 0 }
+  messages = { accepted: true, sent: 0, last: '' }
   assert.deepEqual(await retries.retryFailedAfdianOrders(), { completed: 0, failed: 0 }, 'not due yet')
   await age('orders', 'externalOrderId', 'order-message', '30 minutes')
   await Promise.all([1, 2, 3].map(() => retries.retryFailedAfdianOrders()))
@@ -154,4 +167,16 @@ test('an administrator can process an old order again, but not one in progress o
   await assert.rejects(retry(), /已处理完成/)
   assert.equal((await orderRows('order-ancient')).length, 1)
   assert.equal(messages.sent, 1)
+})
+
+test('a message interrupted while sending becomes unknown instead of being sent again', async () => {
+  const order = paidOrder('order-interrupted')
+  await commerce.fulfillAfdianProviderEvent(await receive(order), afdian(order))
+  await database.client.query(`UPDATE "orders" SET "deliveryStatus" = 'sending' WHERE "externalOrderId" = 'order-interrupted'`)
+  await retries.retryFailedAfdianOrders()
+  assert.equal((await delivery('order-interrupted')).deliveryStatus, 'sending', 'may still be running')
+  await age('orders', 'externalOrderId', 'order-interrupted', '30 minutes')
+  await retries.retryFailedAfdianOrders()
+  assert.equal((await delivery('order-interrupted')).deliveryStatus, 'unknown')
+  assert.equal(messages.sent, 0)
 })

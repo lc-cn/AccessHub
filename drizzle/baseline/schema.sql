@@ -1,9 +1,9 @@
--- baseline-through: 0023_service_api_contract.sql
+-- baseline-through: 0025_plan_scopes_and_bonuses.sql
 --
 -- AccessHub 空库基线：一次建出 drizzle/ 下全部增量迁移执行完之后的最终结构。
 -- 这不是增量迁移，只能用于空数据库：
 --   * 使用 `pnpm db:init` 执行（单事务；目标 schema 已有任何表时拒绝执行）。
---   * 已有数据的库继续按编号手动执行 drizzle/ 下的增量 SQL，不要运行本文件。
+--   * 已有数据的库使用 `pnpm db:migrate` 升级，不要运行本文件。
 --   * 新增增量迁移时，必须同步修改本文件和首行的 baseline-through，
 --     否则 `pnpm test:integration` 会失败。
 -- 约束均直接以已验证状态创建（没有 NOT VALID）。文件内不写 BEGIN/COMMIT，由调用方控制事务。
@@ -114,9 +114,27 @@ CREATE INDEX "activity_logs_created_idx" ON "activity_logs" ("createdAt" DESC);
 
 -- 订阅计划与权限 -----------------------------------------------------------
 
+CREATE TABLE "projects" (
+  "id" text PRIMARY KEY,
+  "code" text NOT NULL UNIQUE,
+  "name" text NOT NULL,
+  "webhookUrl" text,
+  "tokenHash" text,
+  "tokenPrefix" text,
+  "signingSecretEncrypted" text,
+  "enabled" boolean NOT NULL DEFAULT true,
+  "lastEventSequence" integer NOT NULL DEFAULT 0,
+  "createdAt" timestamp NOT NULL DEFAULT now(),
+  "updatedAt" timestamp NOT NULL DEFAULT now(),
+  CONSTRAINT "projects_code_valid" CHECK ("code" ~ '^[a-z0-9][a-z0-9_-]{1,63}$'),
+  CONSTRAINT "projects_credentials_valid" CHECK (("tokenHash" IS NULL) = ("signingSecretEncrypted" IS NULL))
+);
+CREATE UNIQUE INDEX "projects_token_hash_unique" ON "projects" ("tokenHash");
+
 CREATE TABLE "subscription_plans" (
   "id" text PRIMARY KEY,
-  "name" text NOT NULL UNIQUE,
+  "projectId" text,
+  "name" text NOT NULL,
   "description" text NOT NULL DEFAULT '',
   "rank" integer NOT NULL DEFAULT 0,
   "isDefault" boolean NOT NULL DEFAULT false,
@@ -126,6 +144,7 @@ CREATE TABLE "subscription_plans" (
   "monthlyLimit" integer NOT NULL DEFAULT -1,
   "createdAt" timestamp NOT NULL DEFAULT now(),
   "updatedAt" timestamp NOT NULL DEFAULT now(),
+  CONSTRAINT "subscription_plans_project_fk" FOREIGN KEY ("projectId") REFERENCES "projects"("id"),
   CONSTRAINT "subscription_plans_rank_valid" CHECK ("rank" >= 0),
   CONSTRAINT "subscription_plans_rate_limit_valid" CHECK ("rateLimit" = -1 OR "rateLimit" > 0),
   CONSTRAINT "subscription_plans_daily_limit_valid" CHECK ("dailyLimit" = -1 OR "dailyLimit" > 0),
@@ -134,8 +153,22 @@ CREATE TABLE "subscription_plans" (
   CONSTRAINT "subscription_plans_limits_valid"
     CHECK ("rateLimit" >= -1 AND "dailyLimit" >= -1 AND "weeklyLimit" >= -1 AND "monthlyLimit" >= -1)
 );
-CREATE UNIQUE INDEX "subscription_plans_single_default_unique" ON "subscription_plans" ((1)) WHERE "isDefault" = true;
-CREATE UNIQUE INDEX "subscription_plans_rank_unique" ON "subscription_plans" ("rank");
+CREATE UNIQUE INDEX "subscription_plans_single_default_unique" ON "subscription_plans" (COALESCE("projectId", '')) WHERE "isDefault" = true;
+CREATE UNIQUE INDEX "subscription_plans_name_unique" ON "subscription_plans" (COALESCE("projectId", ''), "name");
+CREATE UNIQUE INDEX "subscription_plans_rank_unique" ON "subscription_plans" (COALESCE("projectId", ''), "rank");
+
+CREATE TABLE "plan_bonuses" (
+  "id" text PRIMARY KEY,
+  "planId" text NOT NULL,
+  "withPlanId" text NOT NULL,
+  "percent" integer NOT NULL,
+  "createdAt" timestamp NOT NULL DEFAULT now(),
+  CONSTRAINT "plan_bonuses_plan_fk" FOREIGN KEY ("planId") REFERENCES "subscription_plans"("id") ON DELETE CASCADE,
+  CONSTRAINT "plan_bonuses_with_plan_fk" FOREIGN KEY ("withPlanId") REFERENCES "subscription_plans"("id") ON DELETE CASCADE,
+  CONSTRAINT "plan_bonuses_distinct_plans" CHECK ("planId" <> "withPlanId"),
+  CONSTRAINT "plan_bonuses_percent_valid" CHECK ("percent" BETWEEN 1 AND 1000)
+);
+CREATE UNIQUE INDEX "plan_bonuses_unique" ON "plan_bonuses" ("planId", "withPlanId");
 
 CREATE TABLE "permissions" (
   "id" text PRIMARY KEY,
@@ -170,6 +203,28 @@ CREATE TABLE "payment_providers" (
   "updatedAt" timestamp NOT NULL DEFAULT now()
 );
 
+CREATE TABLE "project_events" (
+  "id" text PRIMARY KEY,
+  "projectId" text NOT NULL,
+  "sequence" integer NOT NULL,
+  "type" text NOT NULL,
+  "grantId" text NOT NULL,
+  "data" jsonb NOT NULL,
+  "deliveryStatus" text NOT NULL DEFAULT 'pending',
+  "deliveryAttempts" integer NOT NULL DEFAULT 0,
+  "nextAttemptAt" timestamp,
+  "claimedAt" timestamp,
+  "deliveredAt" timestamp,
+  "lastError" text,
+  "createdAt" timestamp NOT NULL DEFAULT now(),
+  CONSTRAINT "project_events_type_valid" CHECK ("type" IN ('purchase.completed', 'purchase.revoked')),
+  CONSTRAINT "project_events_delivery_status_valid" CHECK ("deliveryStatus" IN ('pending', 'delivering', 'delivered', 'failed', 'pull_only')),
+  CONSTRAINT "project_events_project_fk" FOREIGN KEY ("projectId") REFERENCES "projects"("id")
+);
+CREATE UNIQUE INDEX "project_events_sequence_unique" ON "project_events" ("projectId", "sequence");
+CREATE UNIQUE INDEX "project_events_grant_type_unique" ON "project_events" ("projectId", "grantId", "type");
+CREATE INDEX "project_events_dispatch_idx" ON "project_events" ("deliveryStatus", "nextAttemptAt");
+
 CREATE TABLE "skus" (
   "id" text PRIMARY KEY,
   "code" text NOT NULL UNIQUE,
@@ -178,19 +233,24 @@ CREATE TABLE "skus" (
   "kind" text NOT NULL,
   "planId" text,
   "credits" integer,
+  "projectId" text,
+  "externalProduct" text,
   "durationValue" integer NOT NULL DEFAULT 1,
   "durationUnit" text NOT NULL DEFAULT 'month',
   "active" boolean NOT NULL DEFAULT true,
   "createdAt" timestamp NOT NULL DEFAULT now(),
   "updatedAt" timestamp NOT NULL DEFAULT now(),
-  CONSTRAINT "skus_kind_valid" CHECK ("kind" IN ('plan', 'credits')),
+  CONSTRAINT "skus_kind_valid" CHECK ("kind" IN ('plan', 'credits', 'external')),
   CONSTRAINT "skus_duration_valid" CHECK ("durationValue" = -1 OR "durationValue" > 0),
   CONSTRAINT "skus_duration_unit_valid" CHECK ("durationUnit" IN ('day', 'month', 'quarter', 'year')),
   CONSTRAINT "skus_payload_valid" CHECK (
-    ("kind" = 'plan' AND "planId" IS NOT NULL AND "credits" IS NULL)
-    OR ("kind" = 'credits' AND "planId" IS NULL AND "credits" > 0)
+    ("kind" = 'plan' AND "planId" IS NOT NULL AND "credits" IS NULL AND "projectId" IS NULL AND "externalProduct" IS NULL)
+    OR ("kind" = 'credits' AND "planId" IS NULL AND "credits" > 0 AND "projectId" IS NULL AND "externalProduct" IS NULL)
+    OR ("kind" = 'external' AND "planId" IS NULL AND "credits" IS NULL AND "projectId" IS NOT NULL AND "externalProduct" IS NOT NULL
+      AND "durationUnit" = 'month' AND "durationValue" > 0)
   ),
-  CONSTRAINT "skus_plan_fk" FOREIGN KEY ("planId") REFERENCES "subscription_plans"("id")
+  CONSTRAINT "skus_plan_fk" FOREIGN KEY ("planId") REFERENCES "subscription_plans"("id"),
+  CONSTRAINT "skus_project_fk" FOREIGN KEY ("projectId") REFERENCES "projects"("id")
 );
 
 CREATE TABLE "provider_offer_mappings" (
@@ -220,7 +280,7 @@ CREATE TABLE "orders" (
   "externalOfferTitle" text NOT NULL DEFAULT '',
   "userId" text,
   "skuId" text,
-  "status" text NOT NULL DEFAULT 'paid',
+  "status" text NOT NULL DEFAULT 'pending',
   "termMonths" integer NOT NULL DEFAULT 1,
   "amount" text NOT NULL DEFAULT '',
   "currency" text NOT NULL DEFAULT 'CNY',
@@ -342,7 +402,7 @@ CREATE TABLE "plan_entitlements" (
 CREATE TABLE "redeem_codes" (
   "id" text PRIMARY KEY,
   "code" text NOT NULL UNIQUE,
-  "kind" text NOT NULL DEFAULT 'group',
+  "kind" text NOT NULL DEFAULT 'plan',
   "planId" text,
   "credits" integer,
   "durationDays" integer NOT NULL DEFAULT 30,
@@ -353,18 +413,26 @@ CREATE TABLE "redeem_codes" (
   "redeemedBy" text,
   "orderId" text,
   "subscriptionId" text,
+  "skuId" text,
+  "projectId" text,
+  "externalProduct" text,
   "createdAt" timestamp NOT NULL DEFAULT now(),
-  CONSTRAINT "redeem_codes_kind_valid" CHECK ("kind" IN ('plan', 'credits')),
+  CONSTRAINT "redeem_codes_kind_valid" CHECK ("kind" IN ('plan', 'credits', 'external')),
   CONSTRAINT "redeem_codes_duration_valid" CHECK ("durationValue" = -1 OR "durationValue" > 0),
   CONSTRAINT "redeem_codes_duration_unit_valid" CHECK ("durationUnit" IN ('day', 'month', 'quarter', 'year')),
   CONSTRAINT "redeem_codes_payload_valid" CHECK (
     ("kind" = 'plan' AND "planId" IS NOT NULL AND "credits" IS NULL)
     OR ("kind" = 'credits' AND "planId" IS NULL AND "credits" > 0)
+    OR ("kind" = 'external' AND "planId" IS NULL AND "credits" IS NULL AND "skuId" IS NOT NULL
+      AND "projectId" IS NOT NULL AND "externalProduct" IS NOT NULL
+      AND "durationUnit" = 'month' AND "durationValue" > 0)
   ),
   CONSTRAINT "redeem_codes_plan_fk" FOREIGN KEY ("planId") REFERENCES "subscription_plans"("id"),
   CONSTRAINT "redeem_codes_user_fk" FOREIGN KEY ("redeemedBy") REFERENCES "user"("id") ON DELETE SET NULL,
   CONSTRAINT "redeem_codes_order_fk" FOREIGN KEY ("orderId") REFERENCES "orders"("id") ON DELETE SET NULL,
-  CONSTRAINT "redeem_codes_subscription_fk" FOREIGN KEY ("subscriptionId") REFERENCES "subscriptions"("id") ON DELETE SET NULL
+  CONSTRAINT "redeem_codes_subscription_fk" FOREIGN KEY ("subscriptionId") REFERENCES "subscriptions"("id") ON DELETE SET NULL,
+  CONSTRAINT "redeem_codes_sku_fk" FOREIGN KEY ("skuId") REFERENCES "skus"("id"),
+  CONSTRAINT "redeem_codes_project_fk" FOREIGN KEY ("projectId") REFERENCES "projects"("id")
 );
 CREATE INDEX "redeem_codes_order_idx" ON "redeem_codes" ("orderId");
 
@@ -436,6 +504,7 @@ CREATE INDEX "api_keys_user_created_idx" ON "api_keys" ("userId", "createdAt");
 
 CREATE TABLE "api_services" (
   "id" text PRIMARY KEY,
+  "projectId" text,
   "code" text NOT NULL UNIQUE,
   "name" text NOT NULL,
   "description" text NOT NULL DEFAULT '',
@@ -454,6 +523,7 @@ CREATE TABLE "api_services" (
     ("transport" = 'http' AND "bindingName" IS NULL)
     OR ("transport" = 'worker_binding' AND "bindingName" ~ '^[A-Z_][A-Z0-9_]{0,63}$')
   ),
+  CONSTRAINT "api_services_project_fk" FOREIGN KEY ("projectId") REFERENCES "projects"("id"),
   CONSTRAINT "api_services_permission_fk" FOREIGN KEY ("requiredPermissionId") REFERENCES "permissions"("id") ON DELETE SET NULL
 );
 CREATE INDEX "api_services_permission_idx" ON "api_services" ("requiredPermissionId");

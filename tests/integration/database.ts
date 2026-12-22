@@ -36,9 +36,13 @@ export async function createTestSchema(): Promise<TestSchema> {
   }
 }
 
-export function runDbInit(url: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
+type ScriptResult = { code: number | null; stdout: string; stderr: string }
+export const runDbInit = (url: string) => runScript('scripts/db-init.mjs', url)
+export const runDbMigrate = (url: string, ...args: string[]) => runScript('scripts/db-migrate.mjs', url, args)
+
+function runScript(script: string, url: string, args: string[] = []): Promise<ScriptResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [fileURLToPath(new URL('scripts/db-init.mjs', ROOT))], {
+    const child = spawn(process.execPath, [fileURLToPath(new URL(script, ROOT)), ...args], {
       env: { ...process.env, DATABASE_URL: url, NODE_OPTIONS: '' },
     })
     let stdout = ''
@@ -57,7 +61,7 @@ export type Catalog = {
   unvalidated: string[]
 }
 
-/** Describes the current schema as PostgreSQL itself normalises it. */
+/** Describes the application's tables as PostgreSQL itself normalises them. */
 export async function readCatalog({ client, name }: Pick<TestSchema, 'client' | 'name'>): Promise<Catalog> {
   const strip = (definition: string) => definition.replaceAll(`${name}.`, '')
   const { rows: columns } = await client.query<{ key: string; definition: string }>(`
@@ -68,14 +72,14 @@ export async function readCatalog({ client, name }: Pick<TestSchema, 'client' | 
     FROM pg_attribute a
     JOIN pg_class c ON c.oid = a.attrelid AND c.relkind IN ('r', 'p')
     LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-    WHERE c.relnamespace = $1::regnamespace AND a.attnum > 0 AND NOT a.attisdropped`, [name])
+    WHERE c.relnamespace = $1::regnamespace AND c.relname <> 'schema_migrations' AND a.attnum > 0 AND NOT a.attisdropped`, [name])
   const { rows: indexes } = await client.query<{ key: string; definition: string }>(`
     SELECT c.relname AS key, pg_get_indexdef(i.indexrelid) AS definition
     FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-    WHERE c.relnamespace = $1::regnamespace`, [name])
+    WHERE c.relnamespace = $1::regnamespace AND i.indrelid <> COALESCE(to_regclass('schema_migrations'), 0)`, [name])
   const { rows: constraints } = await client.query<{ key: string; definition: string; convalidated: boolean }>(`
     SELECT conrelid::regclass || '.' || conname AS key, pg_get_constraintdef(oid) AS definition, convalidated
-    FROM pg_constraint WHERE connamespace = $1::regnamespace AND conrelid <> 0`, [name])
+    FROM pg_constraint WHERE connamespace = $1::regnamespace AND conrelid NOT IN (0, COALESCE(to_regclass('schema_migrations'), 0))`, [name])
   const collect = (rows: Array<{ key: string; definition: string }>) => Object.fromEntries(
     rows.map((row) => [row.key, strip(row.definition)] as const).sort(([a], [b]) => a.localeCompare(b)),
   )

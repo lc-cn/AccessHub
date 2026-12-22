@@ -16,8 +16,10 @@ GitHub Actions runs `.github/workflows/ci.yml` only; it verifies tests and types
 but does not hold Cloudflare credentials or deploy production. Runtime secrets
 remain managed in each Worker's Cloudflare settings.
 
-Database migrations are deliberately not automatic. Apply and verify them before
-merging code that depends on a new schema.
+The `accesshub` deploy command applies pending migrations before the new version goes
+live; see [Production Git builds](cloudflare-deployment.md#production-git-builds).
+Migrations must keep the running version working, because it serves requests until
+the deployment finishes.
 
 ## Health checks after a release
 
@@ -69,6 +71,10 @@ known-good Worker version. Roll back the main and Commerce Workers independently
 Database migrations are forward-only: fix data and deploy a corrective migration;
 do not drop a newly added integrity constraint during an incident unless it is
 proven to reject valid production writes.
+
+Once a project plan has been sold or granted, do not restore a version from before
+plan scopes: that code ignores the scope and would honour the plan everywhere. Deploy
+a corrective version instead.
 
 ## Afdian orders
 
