@@ -2,14 +2,13 @@
 
 import { useState } from "react";
 import { KeyRound, ShieldCheck } from "lucide-react";
+import { signInErrorText } from "@/lib/account/sign-in-error";
 import { authClient } from "@/lib/auth-client";
 
 function errorText(code: string | null) {
-  if (!code) return "";
-  if (code === "access_denied") return "你取消了验证，操作没有继续。";
   if (code === "profilehub_account_mismatch" || code === "account_already_linked_to_different_user") return "你登录的不是当前账户关联的 ProfileHub 账号，请换用原来的账号重试。";
   if (code === "account_not_linked") return "当前账户还没有关联 ProfileHub，请退出后使用 ProfileHub 重新登录。";
-  return "验证没有完成，请重试。";
+  return signInErrorText(code, "验证");
 }
 
 export default function ReauthenticateForm({ next, error }: { next: string; error: string | null }) {
