@@ -30,25 +30,36 @@ export function parseEnvironmentFile(text) {
   return values
 }
 
+/** Returns only the parts that are safe to print; URL errors would include the password. */
+export function describeDatabase(value) {
+  let url
+  try { url = new URL(value) } catch { return { problem: 'DATABASE_URL has an invalid format' } }
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  if (!/^postgres(ql)?:$/.test(url.protocol) || !host) return { problem: 'DATABASE_URL has an invalid format' }
+  const local = !/[.:]/.test(host) || /\.(local|internal|localhost)$/.test(host)
+    || /^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(host) || /^(::|f[cd]|fe80)/.test(host)
+  if (local) return { problem: 'DATABASE_URL points to a local or private address that a Worker cannot reach' }
+  return { label: `${host}${url.pathname}` }
+}
+
 export function planSecrets(source, required = requiredSecrets()) {
   const secrets = {}
   for (const name of [...required, ...OPTIONAL]) if (source[name]) secrets[name] = source[name]
   const absent = required.filter((name) => !secrets[name])
   const kept = absent.filter((name) => KEEP_WHEN_ABSENT.includes(name))
   const problems = absent.filter((name) => !kept.includes(name)).map((name) => `${name} is missing`)
+  const database = secrets.DATABASE_URL ? describeDatabase(secrets.DATABASE_URL) : {}
+  if (database.problem) problems.push(database.problem)
   if (secrets.SMTP_HOST && !/(^|\.)mailjet\.com$/i.test(secrets.SMTP_HOST)) problems.push('SMTP_HOST must be Mailjet: the Worker sends mail through its HTTPS API')
   if (source.PRIVATE_SERVICES) problems.push('PRIVATE_SERVICES is set: a Worker cannot reach a private network, so move those services first')
-  return { secrets, kept, problems }
+  return { secrets, kept, problems, database: database.label }
 }
 
 function main() {
-  const { secrets, kept, problems } = planSecrets(parseEnvironmentFile(readFileSync(0, 'utf8')))
+  const { secrets, kept, problems, database } = planSecrets(parseEnvironmentFile(readFileSync(0, 'utf8')))
   console.log(`Settings found: ${Object.keys(secrets).join(', ') || 'none'}`)
   if (kept.length) console.log(`Not in the input, so the Worker keeps its value: ${kept.join(', ')}`)
-  if (secrets.DATABASE_URL) {
-    const { hostname, pathname } = new URL(secrets.DATABASE_URL)
-    console.log(`Database: ${hostname}${pathname} (must match the origin of the HYPERDRIVE binding)`)
-  }
+  if (database) console.log(`Database: ${database} (must match the origin of the HYPERDRIVE binding)`)
   if (problems.length) {
     console.error(`Nothing was changed:\n- ${problems.join('\n- ')}`)
     process.exit(1)

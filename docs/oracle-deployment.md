@@ -4,19 +4,21 @@ From 2026-09-28 the Web application ran as a Node.js process behind Caddy on an
 Oracle host, with the `accesshub-edge` Worker bridging ProfileHub and the Commerce
 Queue. Production is moving back to the `accesshub` Worker, following
 [Cloudflare cutover](./cloudflare-deployment.md#7-cut-over-the-production-domain).
-Do not publish new releases to the Oracle host.
+Do not publish new releases to the Oracle host. Stop `accesshub-web` once the
+checks after the cutover pass; start it again only for a rollback.
 
 Until the Worker has been accepted in production, keep these unchanged, because
-rollback needs them: the `accesshub-web` service and `/etc/accesshub/web.env`, the
+rollback needs them: the files of the `accesshub-web` service and `/etc/accesshub/web.env`, the
 Caddy routes for `l2cl.link`, `www.l2cl.link` and `origin-accesshub.l2cl.link`, the
 `accesshub-edge` Worker, and the native QQSign process.
 
 ## Rollback to Oracle
 
-The Oracle release is older than the Worker. Use this only when restoring an
-earlier Worker version does not help.
+Use this only when restoring an earlier Worker version does not help. The Oracle
+release is older: new Afdian orders fail to be stored there, and it lacks the
+security fixes made since. Limit the time spent on it.
 
-1. In Cloudflare, remove the `l2cl.link` and `www.l2cl.link` custom domains from
+1. Start `accesshub-web`. In Cloudflare, remove the `l2cl.link` and `www.l2cl.link` custom domains from
    the `accesshub` Worker. Add proxied A records for both, pointing to the Oracle
    host, as they were before the cutover.
 2. Revert the cutover commit on `master`. Otherwise the next merge moves the
@@ -29,11 +31,15 @@ earlier Worker version does not help.
 After the Worker has run without problems for the agreed period, and with the
 owner's approval, for AccessHub only:
 
-1. Stop and disable `accesshub-web`. Remove its Caddy routes and the
+1. Disable `accesshub-web`. Remove its Caddy routes and the
    `origin-accesshub.l2cl.link` DNS record.
-2. Stop the native QQSign process once no other client calls it, and remove its
+2. Delete `/etc/accesshub/web.env` and the old release directories. Revoke the
+   host's database access. Rotate the database password (in Hyperdrive and
+   `DATABASE_URL`) and `COMMERCE_INTERNAL_SECRET` (in both Workers), since the host
+   held them.
+3. Stop the native QQSign process once no other client calls it, and remove its
    firewall rule.
-3. Delete the `accesshub-edge` Worker, then remove `workers/edge`, the bridge code
+4. Delete the `accesshub-edge` Worker, then remove `workers/edge`, the bridge code
    in `lib/platform-bindings.ts`, `build:oracle` and this document.
 
 Caddy and the other services on those hosts are not part of this retirement.

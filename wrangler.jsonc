@@ -12,6 +12,8 @@
   ],
   // Keep a second address that does not depend on the production domain.
   "workers_dev": true,
+  // Previews would run unmerged code in public with production secrets and data.
+  "preview_urls": false,
   "assets": {
     "directory": "dist/client",
     "not_found_handling": "none",

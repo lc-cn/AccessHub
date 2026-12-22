@@ -183,7 +183,14 @@ records for these names. **Merging that configuration to `master` is the cutover
 
 Before merging:
 
-1. Copy the settings of the running Node deployment to the Worker. Sessions,
+1. Turn off non-production branch builds for `accesshub` under Settings > Builds.
+   They run unmerged code with production secrets, and they upload versions that
+   are not deployed, which can make Wrangler refuse to edit secrets. Then let a
+   `master` build finish, so that the latest version is the deployed one. If the
+   next step still reports that the latest version is not deployed, redeploy
+   `master` and repeat it. Do not deploy a version created by
+   `wrangler versions secret`: it may contain unmerged code.
+2. Copy the settings of the running Node deployment to the Worker. Sessions,
    two-factor secrets and stored upstream credentials only stay valid if
    `BETTER_AUTH_SECRET` and `SERVICE_CREDENTIALS_KEY` are identical, and Commerce
    commands need the same `COMMERCE_INTERNAL_SECRET`. The script prints names only:
@@ -193,10 +200,10 @@ Before merging:
    ssh <HOST> 'sudo cat /etc/accesshub/web.env' | node scripts/sync-worker-secrets.mjs
    ```
 
-2. Compare the database it prints with `pnpm exec wrangler hyperdrive get <ID>`.
+3. Compare the database it prints with `pnpm exec wrangler hyperdrive get <ID>`.
    They must be the same database, with migrations applied through `0023`.
-3. Open `/api/health` and `/login` on the Worker's `workers.dev` address.
-4. Write down the current DNS records of both hostnames for rollback.
+4. Open `/api/health` and `/login` on the Worker's `workers.dev` address.
+5. Write down the current DNS records of both hostnames for rollback.
 
 After merging, wait for both Workers Builds checks, then:
 
@@ -207,6 +214,11 @@ After merging, wait for both Workers Builds checks, then:
    `/register` again.
 4. Confirm `commerce.subscription_reconciliation.completed` in the Commerce log
    within 15 minutes.
+5. Stop `accesshub-web` on the previous host but keep its files. Otherwise the old
+   release stays reachable on `origin-accesshub.l2cl.link` with the production
+   database.
+6. Set `workers_dev` to `false` in `wrangler.jsonc`: firewall rules for `l2cl.link`
+   do not protect that address.
 
 The callback and webhook URLs do not change. For rollback and for retiring the
 previous host, see [oracle-deployment.md](./oracle-deployment.md).
