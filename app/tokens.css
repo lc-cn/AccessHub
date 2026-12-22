@@ -1,0 +1,116 @@
+/* 两个项目共用的设计值。禁止蓝紫色：色相 200°–325° 的颜色（含阴影、光晕、图表）都不能出现。 */
+:root {
+  color-scheme: light;
+  --background: #f2f6f3; --foreground: #16231f;
+  --card: #ffffff; --card-foreground: #16231f;
+  --popover: #ffffff; --popover-foreground: #16231f;
+  --muted: #e7eeea; --muted-foreground: #52625c;
+  --secondary: #e7eeea; --secondary-foreground: #16231f;
+  --accent: #e7eeea; --accent-foreground: #16231f;
+  --border: #d8e2dc; --input: #7f918a;
+  --primary: #0a7363; --primary-foreground: #ffffff; --ring: #0a7363;
+  --destructive: #c2352b; --destructive-foreground: #ffffff;
+
+  --jade-soft: #d9f1ea; --jade: #075e51;
+  --aqua-soft: #d8f0f4; --aqua: #0b6172;
+  --amber-soft: #fbecc4; --amber: #7a4f00;
+  --coral-soft: #fde6dc; --coral: #a33a1b;
+  --rose-soft: #fce4ec; --rose: #a02750;
+  --moss-soft: #e9f2cd; --moss: #4a6010;
+  --success-soft: #e0f3df; --success: #1d6a33;
+  --warning-soft: #fdeecb; --warning: #7f4a00;
+  --danger-soft: #fde7e4; --danger: #b0261e;
+
+  --ambient:
+    radial-gradient(42rem 34rem at 4% -6%, rgb(143 224 201 / .55), transparent 70%),
+    radial-gradient(38rem 30rem at 98% 2%, rgb(255 214 150 / .5), transparent 70%),
+    radial-gradient(40rem 32rem at 88% 104%, rgb(255 178 156 / .38), transparent 70%),
+    radial-gradient(36rem 30rem at 12% 102%, rgb(150 222 232 / .42), transparent 70%);
+  --glass-fill: rgb(255 255 255 / .62);
+  --glass-fill-strong: rgb(255 255 255 / .84);
+  --glass-solid: #fbfdfc;
+  --glass-rim: linear-gradient(135deg, #fff 0%, rgb(255 255 255 / .35) 32%, rgb(22 35 31 / .1) 58%, rgb(255 255 255 / .9) 100%);
+  --glass-shadow: inset 0 1px 1px rgb(255 255 255 / .9), 0 1px 2px rgb(20 48 40 / .05), 0 12px 32px -12px rgb(20 48 40 / .2);
+  --soft-shadow: 0 1px 2px rgb(20 48 40 / .04), 0 14px 36px -18px rgb(20 48 40 / .18);
+  --float-shadow: 0 2px 6px rgb(20 48 40 / .06), 0 24px 56px -16px rgb(20 48 40 / .28);
+  --glow: 60%;
+  --overlay: rgb(16 34 28 / .32);
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #0c1512; --foreground: #e6f0ec;
+  --card: #14201c; --card-foreground: #e6f0ec;
+  --popover: #14201c; --popover-foreground: #e6f0ec;
+  --muted: #1e2d28; --muted-foreground: #9bb0a8;
+  --secondary: #1e2d28; --secondary-foreground: #e6f0ec;
+  --accent: #1e2d28; --accent-foreground: #e6f0ec;
+  --border: #283a34; --input: #647a72;
+  --primary: #5fd6bd; --primary-foreground: #06231d; --ring: #5fd6bd;
+  --destructive: #c93a30; --destructive-foreground: #ffffff;
+
+  --jade-soft: #123d35; --jade: #8ae6d2;
+  --aqua-soft: #113840; --aqua: #7fd8e8;
+  --amber-soft: #3d2d0a; --amber: #f3c769;
+  --coral-soft: #47241a; --coral: #ffb096;
+  --rose-soft: #451c2b; --rose: #ff9fbd;
+  --moss-soft: #2b3713; --moss: #c3dd72;
+  --success-soft: #17361d; --success: #8fdb98;
+  --warning-soft: #3b2b0b; --warning: #f1c266;
+  --danger-soft: #45201c; --danger: #ffa79d;
+
+  --ambient:
+    radial-gradient(42rem 34rem at 4% -6%, rgb(30 120 98 / .42), transparent 70%),
+    radial-gradient(38rem 30rem at 98% 2%, rgb(140 92 22 / .3), transparent 70%),
+    radial-gradient(40rem 32rem at 88% 104%, rgb(140 58 38 / .28), transparent 70%),
+    radial-gradient(36rem 30rem at 12% 102%, rgb(18 96 110 / .34), transparent 70%);
+  --glass-fill: rgb(24 38 33 / .58);
+  --glass-fill-strong: rgb(22 34 30 / .86);
+  --glass-solid: #17241f;
+  --glass-rim: linear-gradient(135deg, rgb(255 255 255 / .38) 0%, rgb(255 255 255 / .08) 34%, rgb(255 255 255 / .04) 60%, rgb(255 255 255 / .24) 100%);
+  --glass-shadow: inset 0 1px 1px rgb(255 255 255 / .08), 0 14px 36px -14px rgb(0 0 0 / .6);
+  --soft-shadow: inset 0 1px 0 rgb(255 255 255 / .04), 0 16px 40px -20px rgb(0 0 0 / .7);
+  --float-shadow: 0 24px 60px -16px rgb(0 0 0 / .75);
+  --glow: 45%;
+  --overlay: rgb(3 8 6 / .6);
+}
+
+/* 材质放在 components 层，Tailwind 工具类（如 fixed、rounded-*）可以覆盖。文件须在 tailwindcss 之后引入 */
+@layer components {
+  /* 液态玻璃：只给浮在内容之上的层用。正文少的用 .glass，字多的（菜单、弹窗）加 .glass-strong */
+  .glass { position: relative; background-color: var(--glass-solid); box-shadow: var(--glass-shadow); }
+  .glass::before {
+    content: ''; position: absolute; inset: 0; padding: 1px; border-radius: inherit; pointer-events: none;
+    background: var(--glass-rim);
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  }
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .glass { background-color: var(--glass-fill); -webkit-backdrop-filter: blur(20px) saturate(1.7); backdrop-filter: blur(20px) saturate(1.7); }
+    .glass-strong { background-color: var(--glass-fill-strong); }
+  }
+
+  /* 柔光卡片：角落一处柔和色光，颜色由 --tone 决定；底色不透明，保证文字清晰 */
+  .soft-card {
+    border: 1px solid var(--border); border-radius: 1rem;
+    background: radial-gradient(22rem 12rem at 100% 0, color-mix(in srgb, var(--tone-soft, var(--jade-soft)) var(--glow), transparent), transparent 72%) var(--card);
+    box-shadow: var(--soft-shadow);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .glass { background-color: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  }
+
+  /* 分区色：写在页面外层，里面的卡片、标题图标自动取色 */
+  [data-tone='jade'] { --tone: var(--jade); --tone-soft: var(--jade-soft); }
+  [data-tone='aqua'] { --tone: var(--aqua); --tone-soft: var(--aqua-soft); }
+  [data-tone='amber'] { --tone: var(--amber); --tone-soft: var(--amber-soft); }
+  [data-tone='coral'] { --tone: var(--coral); --tone-soft: var(--coral-soft); }
+  [data-tone='rose'] { --tone: var(--rose); --tone-soft: var(--rose-soft); }
+  [data-tone='moss'] { --tone: var(--moss); --tone-soft: var(--moss-soft); }
+}
+
+@media (prefers-contrast: more) {
+  :root { --border: #7f918a; }
+  .dark { --border: #647a72; }
+}

@@ -84,22 +84,22 @@ export default function RegisterPage() {
   };
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-[#f3f6fb] px-5 py-12">
+    <main className="grid min-h-dvh place-items-center px-5 py-12">
       <div className="w-full max-w-md">
         <Link
           href="/login"
-          className="mb-7 inline-flex items-center gap-2 text-xs font-medium text-slate-500 hover:text-[#3157d5]"
+          className="mb-7 inline-flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-primary"
         >
           <ArrowLeft size={14} />
           返回登录
         </Link>
-        <section className="rounded-[24px] border border-[#e5eaf2] bg-white p-7 shadow-[0_20px_60px_rgba(38,55,89,.08)] sm:p-9">
+        <section className="soft-card p-7 sm:p-9">
           <div className="flex items-center gap-3">
-            <span className="grid size-11 place-items-center rounded-xl bg-[#3157d5] text-white">
+            <span className="grid size-11 place-items-center rounded-xl bg-primary text-primary-foreground">
               <Zap size={18} fill="currentColor" />
             </span>
             <div>
-              <p className="text-xs font-medium tracking-[.12em] text-[#3157d5]">
+              <p className="text-xs font-medium text-primary">
                 ACCESSHUB
               </p>
               <h1 className="mt-0.5 text-2xl font-semibold tracking-[-.03em]">
@@ -109,7 +109,7 @@ export default function RegisterPage() {
           </div>
           {step === "account" ? (
             <>
-              <p className="mt-5 text-sm leading-6 text-slate-500">
+              <p className="mt-5 text-sm leading-6 text-muted-foreground">
                 设置登录密码后，我们会向你的邮箱发送验证码。验证完成前不能使用密码登录。
               </p>
               <form
@@ -118,7 +118,7 @@ export default function RegisterPage() {
               >
                 <label className="relative block">
                   <UserRound
-                    className="absolute left-3.5 top-3.5 text-slate-400"
+                    className="absolute left-3.5 top-3.5 text-muted-foreground"
                     size={17}
                   />
                   <input
@@ -134,7 +134,7 @@ export default function RegisterPage() {
                 </label>
                 <label className="relative block">
                   <Mail
-                    className="absolute left-3.5 top-3.5 text-slate-400"
+                    className="absolute left-3.5 top-3.5 text-muted-foreground"
                     size={17}
                   />
                   <input
@@ -149,7 +149,7 @@ export default function RegisterPage() {
                 </label>
                 <label className="relative block">
                   <KeyRound
-                    className="absolute left-3.5 top-3.5 text-slate-400"
+                    className="absolute left-3.5 top-3.5 text-muted-foreground"
                     size={17}
                   />
                   <input
@@ -166,7 +166,7 @@ export default function RegisterPage() {
                 </label>
                 <label className="relative block">
                   <ShieldCheck
-                    className="absolute left-3.5 top-3.5 text-slate-400"
+                    className="absolute left-3.5 top-3.5 text-muted-foreground"
                     size={17}
                   />
                   <input
@@ -183,7 +183,7 @@ export default function RegisterPage() {
                 </label>
                 <button
                   disabled={pending !== "" || !name.trim() || !email.trim()}
-                  className="h-12 w-full rounded-xl bg-[#182238] text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+                  className="btn btn-primary min-h-12 w-full"
                 >
                   {pending === "create" ? "正在创建…" : "创建账户并验证邮箱"}
                 </button>
@@ -191,16 +191,16 @@ export default function RegisterPage() {
             </>
           ) : (
             <>
-              <div className="mt-6 rounded-2xl bg-[#f5f7fb] p-4">
+              <div className="mt-6 rounded-2xl bg-muted/60 p-4">
                 <div className="flex items-start gap-3">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white text-[#3157d5]">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-card text-primary">
                     <CheckCircle2 size={17} />
                   </span>
                   <div>
-                    <p className="text-sm font-medium text-slate-700">
+                    <p className="text-sm font-medium text-foreground">
                       验证码已发送至
                     </p>
-                    <p className="mt-1 break-all text-xs text-slate-500">
+                    <p className="mt-1 break-all text-xs text-muted-foreground">
                       {email}
                     </p>
                   </div>
@@ -226,7 +226,7 @@ export default function RegisterPage() {
                 />
                 <button
                   disabled={pending !== "" || otp.length !== 6}
-                  className="h-12 w-full rounded-xl bg-[#182238] text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+                  className="btn btn-primary min-h-12 w-full"
                 >
                   {pending === "verify" ? "正在验证…" : "验证并进入控制台"}
                 </button>
@@ -238,7 +238,7 @@ export default function RegisterPage() {
                       setOtp("");
                       setMessage(null);
                     }}
-                    className="text-slate-400 hover:text-slate-700"
+                    className="text-muted-foreground hover:text-foreground"
                   >
                     修改资料
                   </button>
@@ -246,7 +246,7 @@ export default function RegisterPage() {
                     type="button"
                     disabled={pending !== "" || otpCooldown.isCoolingDown}
                     onClick={() => void resend()}
-                    className="font-medium text-[#3157d5] disabled:opacity-50"
+                    className="font-medium text-primary disabled:opacity-50"
                   >
                     {pending === "resend"
                       ? "发送中…"
@@ -260,16 +260,17 @@ export default function RegisterPage() {
           )}
           {message && (
             <p
-              className={`mt-4 rounded-xl px-4 py-3 text-xs leading-5 ${message.tone === "info" ? "bg-blue-50 text-blue-700" : "bg-rose-50 text-rose-600"}`}
+              role="status"
+              className={`mt-4 rounded-xl px-4 py-3 text-xs leading-5 ${message.tone === "info" ? "bg-aqua-soft text-aqua" : "bg-danger-soft text-danger"}`}
             >
               {message.text}
             </p>
           )}
-          <p className="mt-7 border-t border-slate-100 pt-5 text-center text-xs text-slate-400">
+          <p className="mt-7 border-t border-border pt-5 text-center text-xs text-muted-foreground">
             已经有账户？
             <Link
               href="/login"
-              className="ml-1 font-medium text-[#3157d5] hover:underline"
+              className="ml-1 font-medium text-primary hover:underline"
             >
               直接登录
             </Link>
