@@ -1,4 +1,4 @@
--- baseline-through: 0025_plan_scopes_and_bonuses.sql
+-- baseline-through: 0026_suspend_users.sql
 --
 -- AccessHub 空库基线：一次建出 drizzle/ 下全部增量迁移执行完之后的最终结构。
 -- 这不是增量迁移，只能用于空数据库：
@@ -18,6 +18,7 @@ CREATE TABLE "user" (
   "image" text,
   "role" text NOT NULL DEFAULT 'user',
   "twoFactorEnabled" boolean NOT NULL DEFAULT false,
+  "suspendedAt" timestamp,
   "createdAt" timestamp NOT NULL DEFAULT now(),
   "updatedAt" timestamp NOT NULL DEFAULT now(),
   CONSTRAINT "user_role_valid" CHECK ("role" IN ('user', 'admin'))

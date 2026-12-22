@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { and, eq, gt, isNull, or, sql } from 'drizzle-orm'
-import { activityLogs, apiKeys } from './db/schema.ts'
+import { activityLogs, apiKeys, user } from './db/schema.ts'
 import { openServiceAuth, sealServiceAuth } from './api-services.ts'
+import { UserSuspendedError } from './user-suspension.ts'
 
 const API_KEY_PREFIX = 'ahk_'
 const DEFAULT_API_KEY_NAME = '默认 API Key'
@@ -119,13 +120,16 @@ export async function getDefaultApiKeyToken(userId: string) {
   return token
 }
 
+/** Throws UserSuspendedError for a valid key whose owner is suspended. */
 export async function authenticateApiKey(token: string) {
   if (!isApiKeyToken(token)) return null
   const { db } = await import('./db/index.ts')
   const now = new Date()
-  const [key] = await db.select({ id: apiKeys.id, userId: apiKeys.userId, lastUsedAt: apiKeys.lastUsedAt }).from(apiKeys)
+  const [key] = await db.select({ id: apiKeys.id, userId: apiKeys.userId, lastUsedAt: apiKeys.lastUsedAt, suspendedAt: user.suspendedAt }).from(apiKeys)
+    .innerJoin(user, eq(user.id, apiKeys.userId))
     .where(and(eq(apiKeys.keyHash, hashApiKey(token)), isNull(apiKeys.revokedAt), or(isNull(apiKeys.expiresAt), gt(apiKeys.expiresAt, now)))).limit(1)
   if (!key) return null
+  if (key.suspendedAt) throw new UserSuspendedError()
   if (!key.lastUsedAt || now.getTime() - key.lastUsedAt.getTime() >= 60_000) await db.update(apiKeys).set({ lastUsedAt: now, updatedAt: now }).where(eq(apiKeys.id, key.id))
   return { userId: key.userId, apiKeyId: key.id }
 }

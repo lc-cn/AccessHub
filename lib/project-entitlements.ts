@@ -1,6 +1,6 @@
 import { and, eq, isNotNull } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { account, apiServices, permissions, planPermissionGrants, subscriptionPlans } from '@/lib/db/schema'
+import { account, apiServices, permissions, planPermissionGrants, subscriptionPlans, user } from '@/lib/db/schema'
 import { hasPermission, resolveUserPermissions } from '@/lib/permissions'
 import { readDefaultPlans, readPlanCandidates } from '@/lib/plan-policies'
 import { orderPlanCandidates, type PlanPolicy } from '@/lib/plan-scopes'
@@ -44,16 +44,17 @@ async function readProjectPermissionCatalog(projectId: string) {
 export async function readProjectEntitlements(projectId: string, subject: string) {
   const issuer = getProfileHubIssuer()
   if (!issuer) return null
-  const [identity] = await db.select({ userId: account.userId }).from(account)
+  const [identity] = await db.select({ userId: account.userId, suspendedAt: user.suspendedAt }).from(account).innerJoin(user, eq(user.id, account.userId))
     .where(and(eq(account.providerId, PROFILEHUB_PROVIDER_ID), eq(account.accountId, subject))).limit(1)
   if (!identity) {
     const defaults = orderPlanCandidates([], await readDefaultPlans(db), projectId)
-    return { issuer, subject, linked: false, plans: defaults.map(presentPlan), permissions: [] }
+    return { issuer, subject, linked: false, suspended: false, plans: defaults.map(presentPlan), permissions: [] }
   }
+  if (identity.suspendedAt) return { issuer, subject, linked: true, suspended: true, plans: [], permissions: [] }
   const [plans, permissionSet, catalog] = await Promise.all([
     readPlanCandidates(db, identity.userId, projectId),
     resolveUserPermissions(db, identity.userId),
     readProjectPermissionCatalog(projectId),
   ])
-  return { issuer, subject, linked: true, plans: plans.map(presentPlan), permissions: catalog.filter((permission) => hasPermission(permissionSet, permission.id, projectId)).map((permission) => permission.code) }
+  return { issuer, subject, linked: true, suspended: false, plans: plans.map(presentPlan), permissions: catalog.filter((permission) => hasPermission(permissionSet, permission.id, projectId)).map((permission) => permission.code) }
 }
