@@ -15,6 +15,7 @@ import { AUTH_IP_ADDRESS_HEADERS, getAccountAuthPolicy } from '@/lib/account/aut
 import { recordSecurityEventBestEffort } from '@/lib/account/security-events'
 import { ensureDefaultApiKey } from '@/lib/api-keys'
 import { strongAuthenticationPlugin } from '@/lib/auth-assurance-plugin'
+import { RETIRED_ENROLMENT_PATHS, retiredSignInMethodsPlugin } from '@/lib/retired-sign-in-methods-plugin'
 import { getServiceBinding } from '#accesshub-platform-bindings'
 
 function createAuth() {
@@ -36,6 +37,7 @@ if (profileHubOAuth?.discoveryUrl) {
 return betterAuth({
   database: drizzleAdapter(db, { provider: 'pg', schema: allTables }),
   baseURL,
+  disabledPaths: RETIRED_ENROLMENT_PATHS,
   trustedOrigins: [...origins, relyingParty.origin],
   socialProviders: { github: { clientId: process.env.GITHUB_CLIENT_ID!, clientSecret: process.env.GITHUB_CLIENT_SECRET! } },
   account: { accountLinking: { enabled: true, disableImplicitLinking: true, allowDifferentEmails: true, trustedProviders: [AFDIAN_PROVIDER_ID] } },
@@ -112,6 +114,7 @@ return betterAuth({
       ...(emailReady ? { otpOptions: { async sendOTP({ user, otp }) { await sendSecurityCode(user.email, otp, 'mfa') } } } : {}),
     }),
     strongAuthenticationPlugin(),
+    retiredSignInMethodsPlugin(),
     ...((isAfdianOAuthConfigured() || profileHubOAuth) ? [genericOAuth({ config: [
     ...(profileHubOAuth ? [profileHubOAuth] : []),
     ...(isAfdianOAuthConfigured() ? [{

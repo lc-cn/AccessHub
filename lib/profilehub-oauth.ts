@@ -30,6 +30,11 @@ export function getProfileHubIssuer(env: Record<string, string | undefined> = pr
   return env.PROFILEHUB_ISSUER_URL?.trim().replace(/\/+$/, '') || null
 }
 
+/** Where users add and remove their passkeys; null when ProfileHub is not configured. */
+export function getProfileHubSecurityUrl(env: Record<string, string | undefined> = process.env) {
+  return getProfileHubOAuthConfig(env) ? `${getProfileHubIssuer(env)}/profile?tab=security` : null
+}
+
 export function getProfileHubOAuthConfig(env: Record<string, string | undefined> = process.env): GenericOAuthConfig | null {
   const issuer = getProfileHubIssuer(env)
   const clientId = env.PROFILEHUB_CLIENT_ID?.trim()
