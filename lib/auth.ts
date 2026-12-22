@@ -12,9 +12,11 @@ import { sendVerificationEmail, sendEmailChangeVerification } from '@/lib/email/
 import { sendPasswordResetEmail } from '@/lib/email/password-reset'
 import { sendSecurityCode } from '@/lib/email/security-code'
 import { AUTH_IP_ADDRESS_HEADERS, getAccountAuthPolicy } from '@/lib/account/auth-policy'
+import { requireStrongSessionForAuthApi } from '@/lib/account/strong-session'
 import { recordSecurityEventBestEffort } from '@/lib/account/security-events'
 import { ensureDefaultApiKey } from '@/lib/api-keys'
 import { strongAuthenticationPlugin } from '@/lib/auth-assurance-plugin'
+import { CLOSED_AUTH_PATHS, signInMethodPolicyPlugin } from '@/lib/sign-in-method-policy-plugin'
 import { getServiceBinding } from '#accesshub-platform-bindings'
 
 function createAuth() {
@@ -36,6 +38,7 @@ if (profileHubOAuth?.discoveryUrl) {
 return betterAuth({
   database: drizzleAdapter(db, { provider: 'pg', schema: allTables }),
   baseURL,
+  disabledPaths: CLOSED_AUTH_PATHS,
   trustedOrigins: [...origins, relyingParty.origin],
   socialProviders: { github: { clientId: process.env.GITHUB_CLIENT_ID!, clientSecret: process.env.GITHUB_CLIENT_SECRET! } },
   account: { accountLinking: { enabled: true, disableImplicitLinking: true, allowDifferentEmails: true, trustedProviders: [AFDIAN_PROVIDER_ID] } },
@@ -112,6 +115,7 @@ return betterAuth({
       ...(emailReady ? { otpOptions: { async sendOTP({ user, otp }) { await sendSecurityCode(user.email, otp, 'mfa') } } } : {}),
     }),
     strongAuthenticationPlugin(),
+    signInMethodPolicyPlugin({ requireStrongSession: requireStrongSessionForAuthApi }),
     ...((isAfdianOAuthConfigured() || profileHubOAuth) ? [genericOAuth({ config: [
     ...(profileHubOAuth ? [profileHubOAuth] : []),
     ...(isAfdianOAuthConfigured() ? [{

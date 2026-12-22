@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Fingerprint, KeyRound, Mail, ShieldCheck } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
+import { safeNextPath } from "@/lib/safe-next-path";
 import { useCodeSendCooldown } from "@/lib/use-code-send-cooldown";
 
 export default function TwoFactorPage() {
@@ -16,12 +17,7 @@ export default function TwoFactorPage() {
   const destination = () => {
     const next = new URLSearchParams(window.location.search).get("next");
     const stored = sessionStorage.getItem("accesshub.auth.next");
-    const target =
-      next?.startsWith("/") && !next.startsWith("//")
-        ? next
-        : stored?.startsWith("/") && !stored.startsWith("//")
-          ? stored
-          : "/dashboard";
+    const target = safeNextPath(next, safeNextPath(stored, "/dashboard"));
     sessionStorage.removeItem("accesshub.auth.next");
     return target;
   };

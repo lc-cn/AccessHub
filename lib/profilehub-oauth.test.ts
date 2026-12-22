@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createProfileHubFetchRouter, getProfileHubOAuthConfig, PROFILEHUB_PROVIDER_ID } from './profilehub-oauth.ts'
+import { createProfileHubFetchRouter, getProfileHubOAuthConfig, getProfileHubSecurityUrl, PROFILEHUB_PROVIDER_ID } from './profilehub-oauth.ts'
 
 const env = {
   PROFILEHUB_ISSUER_URL: 'https://profile.l2cl.link/',
@@ -24,6 +24,11 @@ test('empty or partial configuration fails explicitly', () => {
   assert.equal(getProfileHubOAuthConfig({}), null)
   assert.throws(() => getProfileHubOAuthConfig({ PROFILEHUB_CLIENT_ID: 'accesshub' }), /PROFILEHUB_ISSUER_URL/)
   assert.throws(() => getProfileHubOAuthConfig({ ...env, PROFILEHUB_CLIENT_SECRET: '' }))
+})
+
+test('passkey management points at the ProfileHub security page', () => {
+  assert.equal(getProfileHubSecurityUrl(env), 'https://profile.l2cl.link/profile?tab=security')
+  assert.equal(getProfileHubSecurityUrl({}), null)
 })
 
 test('ProfileHub fetch router only sends issuer requests through the service binding', async () => {
