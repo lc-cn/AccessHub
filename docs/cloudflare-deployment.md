@@ -227,8 +227,8 @@ After merging, wait for both Workers Builds checks, then:
 4. Confirm `commerce.subscription_reconciliation.completed` in the Commerce log
    within 15 minutes.
 5. Stop `accesshub-web` on the previous host but keep its files. Otherwise the old
-   release stays reachable on `origin-accesshub.l2cl.link` with the production
-   database.
+   release stays reachable on `origin-accesshub.l2cl.link` and keeps writing to
+   its own database.
 6. Set `workers_dev` to `false` in `wrangler.jsonc`: firewall rules for `l2cl.link`
    do not protect that address.
 
