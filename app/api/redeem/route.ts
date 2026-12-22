@@ -1,11 +1,10 @@
 import { after, NextResponse } from 'next/server'
 import { eq, and, gt, isNull, or } from 'drizzle-orm'
 import { randomUUID } from 'crypto'
-import { auth } from '@/lib/auth'
+import { getSession } from '@/lib/auth'
 import { planLabel } from '@/lib/plan-tier'
 import { db } from '@/lib/db'
 import { activityLogs, creditGrants, creditTransactions, orders, planEntitlements, projects, redeemCodes, subscriptionEvents, subscriptionPlans, subscriptions } from '@/lib/db/schema'
-import { headers } from 'next/headers'
 import { entitlementExpiresAt, type EntitlementUnit } from '@/lib/entitlements'
 import { transitionSubscription } from '@/lib/subscription-service'
 import { dispatchProjectEvents, findProjectBuyer, ProjectDisabledError, recordPurchaseCompleted } from '@/lib/project-events'
@@ -14,7 +13,7 @@ import { dispatchPendingCommerceEvents, enqueueSubscriptionPeriod } from '@/lib/
 class RedemptionRejected extends Error {}
 
 export async function POST(request: Request) {
-  const session = await auth.api.getSession({ headers: await headers() })
+  const session = await getSession()
   if (!session?.user) return NextResponse.json({ error: '请先登录' }, { status: 401 })
   const body = await request.json().catch(() => ({}))
   const code = String(body.code || '').trim().toUpperCase()

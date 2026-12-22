@@ -43,6 +43,7 @@ curl 'https://your-accesshub.example/api/downstream/v1/entitlements?subject=<Pro
   "issuer": "https://profilehub.example",
   "subject": "ProfileHub 的 sub",
   "linked": true,
+  "disabled": false,
   "plans": [
     {
       "id": "计划编号",
@@ -63,6 +64,7 @@ curl 'https://your-accesshub.example/api/downstream/v1/entitlements?subject=<Pro
 - `limits` 已计入加成，`null` 表示不限。
 - `permissions` 只包含本项目的服务或计划用到的权限，以及没有被其他项目使用的共享权限；管理员也一样。
 - `linked` 为 `false` 表示没有绑定该 ProfileHub 账号的用户，此时只返回默认计划。
+- `disabled` 为 `true` 表示管理员停用了该用户，此时 `plans` 和 `permissions` 都为空，请停止提供服务。
 
 ## 升级
 

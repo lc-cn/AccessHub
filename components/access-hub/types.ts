@@ -127,7 +127,7 @@ export type Sku = { id: string; code: string; name: string; description: string;
 export type Project = { id: string; code: string; name: string; webhookUrl: string | null; tokenPrefix: string | null; enabled: boolean; createdAt: string; updatedAt: string }
 export type ProjectOption = Pick<Project, 'id' | 'code' | 'name'>
 export type ProjectEvent = { id: string; projectId: string; sequence: number; type: ProjectEventType; grantId: string; data: PurchaseEventData; deliveryStatus: 'pending' | 'delivering' | 'delivered' | 'failed' | 'pull_only'; deliveryAttempts: number; nextAttemptAt: string | null; deliveredAt: string | null; lastError: string | null; createdAt: string }
-export type AdminUser = { id: string; name: string; email: string; image: string | null; role: string; createdAt: string }
+export type AdminUser = { id: string; name: string; email: string; image: string | null; role: string; disabledAt: string | null; createdAt: string }
 export type ActivityLog = { id: string; actorId: string | null; action: string; resourceType: string; resourceId: string | null; detail: string; createdAt: string }
 export type Subscription = { id: string; userId: string | null; userName: string | null; planId: string; planName: string; skuId: string | null; skuCode: string | null; providerId: string | null; status: 'pending_activation' | 'trialing' | 'active' | 'past_due' | 'paused' | 'canceled' | 'expired'; currentPeriodStart: string | null; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean; createdAt: string; updatedAt: string }
 export type Payment = { id: string; orderId: string; providerId: string | null; externalPaymentId: string | null; status: string; amount: string; currency: string; paidAt: string | null; createdAt: string }
@@ -179,7 +179,7 @@ export type AdminOverviewData = {
 }
 
 export type AdminUserDetailData = {
-  user: { id: string; name: string; email: string; emailVerified: boolean; image: string | null; role: string; twoFactorEnabled: boolean; createdAt: string; updatedAt: string }
+  user: { id: string; name: string; email: string; emailVerified: boolean; image: string | null; role: string; twoFactorEnabled: boolean; disabledAt: string | null; createdAt: string; updatedAt: string }
   security: { identities: Array<{ id: string; provider: string; hasPassword: boolean; createdAt: string }>; passkeyCount: number; activeSessionCount: number; hasTotp: boolean }
   summary: { creditsRemaining: number; requests30d: number; chargedUnits30d: number; successfulRequests30d: number; orderCount: number }
   entitlements: Array<{ id: string; planId: string; planName: string; projectName: string | null; rank: number; source: string; startsAt: string; expiresAt: string | null; active: boolean }>

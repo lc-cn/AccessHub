@@ -2,17 +2,20 @@ import { betterAuth } from 'better-auth'
 import { getProfileHubOAuthConfig, installProfileHubFetchRouter } from '@/lib/profilehub-oauth'
 import type { GenericOAuthConfig } from 'better-auth/plugins/generic-oauth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
+import { APIError } from 'better-auth/api'
 import { emailOTP, genericOAuth, twoFactor } from 'better-auth/plugins'
 import { passkey } from '@better-auth/passkey'
+import { eq } from 'drizzle-orm'
 import { headers } from 'next/headers'
 import { db } from '@/lib/db'
-import { allTables } from '@/lib/db/schema'
+import { allTables, user as userTable } from '@/lib/db/schema'
 import { AFDIAN_PROVIDER_ID, afdianOAuthRedirectUri, exchangeAfdianOAuthCode, isAfdianOAuthConfigured } from '@/lib/afdian-oauth'
 import { sendVerificationEmail, sendEmailChangeVerification } from '@/lib/email/verification'
 import { sendPasswordResetEmail } from '@/lib/email/password-reset'
 import { sendSecurityCode } from '@/lib/email/security-code'
 import { AUTH_IP_ADDRESS_HEADERS, getAccountAuthPolicy } from '@/lib/account/auth-policy'
 import { recordSecurityEventBestEffort } from '@/lib/account/security-events'
+import { ACCOUNT_DISABLED_CODE, ACCOUNT_DISABLED_MESSAGE } from '@/lib/account/disabled'
 import { ensureDefaultApiKey } from '@/lib/api-keys'
 import { strongAuthenticationPlugin } from '@/lib/auth-assurance-plugin'
 import { getServiceBinding } from '#accesshub-platform-bindings'
@@ -49,6 +52,15 @@ return betterAuth({
         },
       },
     },
+    session: {
+      create: {
+        // Every sign-in method creates its session through this hook.
+        before: async ({ userId }) => {
+          const [owner] = await db.select({ disabledAt: userTable.disabledAt }).from(userTable).where(eq(userTable.id, userId)).limit(1)
+          if (owner?.disabledAt) throw new APIError('FORBIDDEN', { code: ACCOUNT_DISABLED_CODE, message: ACCOUNT_DISABLED_MESSAGE })
+        },
+      },
+    },
   },
   emailAndPassword: {
     enabled: emailReady,
@@ -80,6 +92,7 @@ return betterAuth({
     },
   },
   user: {
+    additionalFields: { disabledAt: { type: 'date', required: false, input: false } },
     changeEmail: {
       enabled: emailReady,
       sendChangeEmailConfirmation: emailReady
@@ -167,4 +180,11 @@ export const auth = {
   get options() { return getAuth().options },
 }
 
-export async function getSession() { return auth.api.getSession({ headers: await headers() }) }
+/**
+ * The only way application code reads the session. A disabled user has none, also
+ * when a sign-in completed at the same moment as an administrator disabled them.
+ */
+export async function getSession() {
+  const current = await auth.api.getSession({ headers: await headers() })
+  return current?.user.disabledAt ? null : current
+}

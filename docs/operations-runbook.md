@@ -29,6 +29,19 @@ the deployment finishes.
 4. Invoke one free and one billable endpoint. Only an exact upstream `200` may charge usage.
 5. Confirm both Cloudflare Workers Builds checks succeeded for the expected commit.
 
+## Disable a user
+
+Open the user under `/admin/users`, enter a reason, and choose 停用用户. This needs a
+recent Passkey or MFA verification, and nobody can disable their own account.
+
+- All sessions of the user end at once, and every sign-in method is refused.
+- API keys stop working but are kept, so 恢复用户 restores integrations. Revoke a
+  leaked key separately before restoring the user.
+- Plans, Credits, and orders are kept. Plans keep expiring while the user is disabled.
+- Downstream projects see `disabled: true` with no plans or permissions when they
+  query entitlements. They are not notified.
+- The same person can still register a new account with another email or identity.
+
 ## Alerts
 
 Create Cloudflare notifications or external log alerts for:

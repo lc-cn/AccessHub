@@ -8,6 +8,7 @@ export type AccountErrorCode =
   | 'verification_expired'
   | 'session_not_found'
   | 'api_key_not_found'
+  | 'cannot_disable_self'
   | 'unauthorized'
 
 export class AccountError extends Error {
