@@ -8,6 +8,7 @@ let db: typeof import('../../lib/db/index.ts').db
 let events: typeof import('../../lib/project-events.ts')
 let projects: typeof import('../../lib/projects.ts')
 let preview: typeof import('../../lib/redeem-preview.ts').previewRedeemCode
+let accountChanged: typeof import('../../lib/redeem-preview.ts').accountChanged
 let purchases: typeof import('../../lib/account/read-models.ts').getAccountProjectPurchases
 
 const query = (text: string, values: unknown[] = []) => database.client.query(text, values)
@@ -22,7 +23,7 @@ before(async () => {
   ;({ db } = await import('../../lib/db/index.ts'))
   events = await import('../../lib/project-events.ts')
   projects = await import('../../lib/projects.ts')
-  ;({ previewRedeemCode: preview } = await import('../../lib/redeem-preview.ts'))
+  ;({ previewRedeemCode: preview, accountChanged } = await import('../../lib/redeem-preview.ts'))
   ;({ getAccountProjectPurchases: purchases } = await import('../../lib/account/read-models.ts'))
   await query(`INSERT INTO "user" ("id", "name", "email") VALUES ('admin', 'Admin', 'admin'), ('buyer', 'Buyer', 'buyer@example.test'), ('unlinked', 'Unlinked', 'unlinked')`)
   await query(`INSERT INTO "account" ("id", "accountId", "providerId", "userId") VALUES ('a', 'sub-1', 'profilehub', 'buyer')`)
@@ -40,8 +41,15 @@ const external = async () => {
 test('shows what a code gives without using it', async () => {
   const code = await external()
   const result = await preview(db, { code, userId: 'buyer' })
-  assert.deepEqual(result, { ok: true, value: { code, kind: 'external', title: 'Shop · Hosting', projectName: 'Shop', credits: null, durationValue: 3, durationUnit: 'month', account: { name: 'Buyer', email: 'buyer@example.test' } } })
+  assert.deepEqual(result, { ok: true, value: { code, kind: 'external', title: 'Shop · Hosting', projectName: 'Shop', credits: null, durationValue: 3, durationUnit: 'month', account: { id: 'buyer', name: 'Buyer', email: 'buyer@example.test' } } })
   assert.equal((await query('SELECT "redeemedAt" FROM "redeem_codes" WHERE "id" = $1', [code])).rows[0].redeemedAt, null)
+})
+
+test('a confirmation counts only for the account it named', () => {
+  assert.equal(accountChanged('buyer', 'buyer'), false)
+  assert.equal(accountChanged('buyer', 'unlinked'), true)
+  assert.equal(accountChanged(null, 'buyer'), true)
+  assert.equal(accountChanged(undefined, 'buyer'), false, 'older clients send no account')
 })
 
 test('says why a code cannot be redeemed, and never by whom it was used', async () => {

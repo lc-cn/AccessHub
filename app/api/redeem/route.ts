@@ -7,6 +7,7 @@ import { db } from '@/lib/db'
 import { activityLogs, creditGrants, creditTransactions, orders, planEntitlements, projects, redeemCodes, subscriptionEvents, subscriptionPlans, subscriptions } from '@/lib/db/schema'
 import { headers } from 'next/headers'
 import { normalizeRedeemCode } from '@/lib/redeem-code'
+import { accountChanged } from '@/lib/redeem-preview'
 import { assertNotSuspended, UserSuspendedError } from '@/lib/user-suspension'
 import { entitlementExpiresAt, type EntitlementUnit } from '@/lib/entitlements'
 import { transitionSubscription } from '@/lib/subscription-service'
@@ -21,6 +22,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}))
   const code = normalizeRedeemCode(body.code)
   if (!code) return NextResponse.json({ error: '请输入兑换码' }, { status: 400 })
+  if (accountChanged(body.accountId, session.user.id)) return NextResponse.json({ error: '登录的账号已经变了，请重新确认要兑换到哪个账号。兑换码没有被使用。', code: 'account_changed' }, { status: 409 })
   const now = new Date()
   const redemption = db.transaction(async (tx) => {
     await assertNotSuspended(tx, session.user.id)
