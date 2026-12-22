@@ -64,7 +64,7 @@ curl 'https://your-accesshub.example/api/downstream/v1/entitlements?subject=<Pro
 - `limits` 已计入加成，`null` 表示不限。
 - `permissions` 只包含本项目的服务或计划用到的权限，以及没有被其他项目使用的共享权限；管理员也一样。
 - `linked` 为 `false` 表示没有绑定该 ProfileHub 账号的用户，此时只返回默认计划。
-- `suspended` 为 `true` 表示管理员暂停了该用户的 API 调用和兑换，此时 `plans` 和 `permissions` 都为空。它不表示账号已停用，也不撤销已完成的购买；账号是否可以登录以 ProfileHub 为准。
+- `suspended` 为 `true` 表示管理员暂停了该用户的 API 调用和兑换，或者他的账号已在 ProfileHub 停用，此时 `plans` 和 `permissions` 都为空。已完成的购买不会因此撤销；账号是否可以登录以 ProfileHub 为准。
 
 ## 升级
 

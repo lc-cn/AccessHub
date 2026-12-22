@@ -4,6 +4,7 @@ import { account, apiServices, permissions, planPermissionGrants, subscriptionPl
 import { hasPermission, resolveUserPermissions } from '@/lib/permissions'
 import { readDefaultPlans, readPlanCandidates } from '@/lib/plan-policies'
 import { orderPlanCandidates, type PlanPolicy } from '@/lib/plan-scopes'
+import { suspensionState } from '@/lib/user-suspension'
 import { getProfileHubIssuer, PROFILEHUB_PROVIDER_ID } from '@/lib/profilehub-oauth'
 
 const limit = (value: number) => value === -1 ? null : value
@@ -44,13 +45,13 @@ async function readProjectPermissionCatalog(projectId: string) {
 export async function readProjectEntitlements(projectId: string, subject: string) {
   const issuer = getProfileHubIssuer()
   if (!issuer) return null
-  const [identity] = await db.select({ userId: account.userId, suspendedAt: user.suspendedAt }).from(account).innerJoin(user, eq(user.id, account.userId))
+  const [identity] = await db.select({ userId: account.userId, ...suspensionState }).from(account).innerJoin(user, eq(user.id, account.userId))
     .where(and(eq(account.providerId, PROFILEHUB_PROVIDER_ID), eq(account.accountId, subject))).limit(1)
   if (!identity) {
     const defaults = orderPlanCandidates([], await readDefaultPlans(db), projectId)
     return { issuer, subject, linked: false, suspended: false, plans: defaults.map(presentPlan), permissions: [] }
   }
-  if (identity.suspendedAt) return { issuer, subject, linked: true, suspended: true, plans: [], permissions: [] }
+  if (identity.suspendedAt || identity.accountDisabled) return { issuer, subject, linked: true, suspended: true, plans: [], permissions: [] }
   const [plans, permissionSet, catalog] = await Promise.all([
     readPlanCandidates(db, identity.userId, projectId),
     resolveUserPermissions(db, identity.userId),

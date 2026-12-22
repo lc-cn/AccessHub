@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
 import { authenticateApiKey } from '@/lib/api-keys'
-import { USER_SUSPENDED_CODE, UserSuspendedError } from '@/lib/user-suspension'
+import { UserSuspendedError } from '@/lib/user-suspension'
 import { getGatewayApiKey } from '@/lib/gateway-auth'
 import type { ServiceAuthType, ServiceParameter, ServiceTransport } from '@/lib/api-services'
 import { prepareUpstreamRequest } from '@/lib/api-gateway-request'
@@ -28,7 +28,7 @@ async function gateway(request: Request, context: Context) {
   let principal: Awaited<ReturnType<typeof authenticateApiKey>> = null
   try { if (apiKey) principal = await authenticateApiKey(apiKey) } catch (error) {
     if (!(error instanceof UserSuspendedError)) throw error
-    return NextResponse.json({ error: USER_SUSPENDED_CODE, detail: error.message }, { status: 403, headers: { [REQUEST_ID_HEADER]: requestId } })
+    return NextResponse.json({ error: error.code, detail: error.message }, { status: 403, headers: { [REQUEST_ID_HEADER]: requestId } })
   }
   if (!principal) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: { 'www-authenticate': 'Bearer', [REQUEST_ID_HEADER]: requestId } })
   const [target] = await db.select({

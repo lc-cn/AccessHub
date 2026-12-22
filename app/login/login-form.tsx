@@ -13,15 +13,21 @@ import {
   TicketCheck,
   Zap,
 } from "lucide-react";
+import { ACCOUNT_DISABLED_CODE, ACCOUNT_DISABLED_MESSAGE } from "@/lib/account/disabled-message";
 import { authClient } from "@/lib/auth-client";
 import { safeNextPath } from "@/lib/safe-next-path";
 import { useCodeSendCooldown } from "@/lib/use-code-send-cooldown";
 
 function signInErrorText(code: string | null) {
   if (!code) return "";
+  if (code === ACCOUNT_DISABLED_CODE) return ACCOUNT_DISABLED_MESSAGE;
   return code === "account_not_linked"
     ? "这个邮箱已有 AccessHub 账户，但还没有绑定所选的登录方式。请先用原来的方式登录，再到“账号绑定”完成绑定。"
     : "登录没有完成，请重试。";
+}
+
+function signInFailure(error: object, fallback: string) {
+  return "code" in error && error.code === ACCOUNT_DISABLED_CODE ? ACCOUNT_DISABLED_MESSAGE : fallback;
 }
 
 export default function LoginForm({ profileHubEnabled, signInError }: { profileHubEnabled: boolean; signInError: string | null }) {
@@ -82,7 +88,7 @@ export default function LoginForm({ profileHubEnabled, signInError }: { profileH
       callbackURL,
     });
     if (result.error) {
-      setError("邮箱或密码不正确，或邮箱尚未完成验证。");
+      setError(signInFailure(result.error, "邮箱或密码不正确，或邮箱尚未完成验证。"));
       setPending(null);
     }
   };
@@ -115,7 +121,7 @@ export default function LoginForm({ profileHubEnabled, signInError }: { profileH
       name: email.split("@")[0] || "新用户",
     });
     if (result.error) {
-      setError("验证码错误或已失效。");
+      setError(signInFailure(result.error, "验证码错误或已失效。"));
       setPending(null);
       return;
     }
@@ -128,9 +134,12 @@ export default function LoginForm({ profileHubEnabled, signInError }: { profileH
     const result = await authClient.signIn.passkey();
     if (result.error) {
       setError(
-        profileHubEnabled
-          ? "未能使用 Passkey 登录。在 ProfileHub 添加的 Passkey，请选择“使用 ProfileHub 登录”。"
-          : "未能使用 Passkey 登录，请确认浏览器支持并重试。",
+        signInFailure(
+          result.error,
+          profileHubEnabled
+            ? "未能使用 Passkey 登录。在 ProfileHub 添加的 Passkey，请选择“使用 ProfileHub 登录”。"
+            : "未能使用 Passkey 登录，请确认浏览器支持并重试。",
+        ),
       );
       setPending(null);
       return;
