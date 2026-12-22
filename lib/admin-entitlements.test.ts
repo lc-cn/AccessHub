@@ -13,6 +13,6 @@ test('rejects quota periods that decrease over time', () => {
 })
 
 test('parses subscription-plan and credits benefits through one interface', () => {
-  assert.deepEqual(parseBenefitInput({ kind: 'plan', planId: 'plus', durationValue: '-1', durationUnit: 'year' }), { ok: true, value: { kind: 'plan', planId: 'plus', credits: null, durationValue: -1, durationUnit: 'year' } })
-  assert.deepEqual(parseBenefitInput({ kind: 'credits', credits: '3000', durationValue: '1', durationUnit: 'quarter' }), { ok: true, value: { kind: 'credits', planId: null, credits: 3000, durationValue: 1, durationUnit: 'quarter' } })
+  assert.deepEqual(parseBenefitInput({ kind: 'plan', planId: 'plus', durationValue: '-1', durationUnit: 'year' }), { ok: true, value: { kind: 'plan', planId: 'plus', credits: null, projectId: null, externalProduct: null, durationValue: -1, durationUnit: 'year' } })
+  assert.deepEqual(parseBenefitInput({ kind: 'credits', credits: '3000', durationValue: '1', durationUnit: 'quarter' }), { ok: true, value: { kind: 'credits', planId: null, credits: 3000, projectId: null, externalProduct: null, durationValue: 1, durationUnit: 'quarter' } })
 })

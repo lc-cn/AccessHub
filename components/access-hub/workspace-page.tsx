@@ -10,6 +10,7 @@ import { CommerceResources } from './commerce-resources'
 import { Orders } from './orders'
 import { Operations } from './operations'
 import { Permissions } from './permissions'
+import { Projects } from './projects'
 import { Skus } from './skus'
 import { Services } from './services'
 import { ServiceCatalog } from './service-catalog'
@@ -64,6 +65,7 @@ function RouteContent({ route, resourceId, dashboard, loading, copied, refresh, 
   if (route === 'codes' || route === 'codes-new') return <RedeemCodes authenticated isAdmin skus={skus} onChanged={refresh} onSignIn={signIn} mode={route === 'codes' ? 'list' : 'new'}/>
   if (route === 'plans' || route === 'plans-new' || route === 'plans-edit') return <SubscriptionPlanManagement plans={plans} onChanged={refresh} mode={route === 'plans' ? 'list' : route === 'plans-new' ? 'new' : 'edit'} planId={resourceId}/>
   if (route === 'skus' || route === 'skus-new' || route === 'skus-edit') return <Skus plans={plans} mode={route === 'skus' ? 'list' : route === 'skus-new' ? 'new' : 'edit'} skuId={resourceId}/>
+  if (route === 'projects' || route === 'projects-new' || route === 'projects-edit') return <Projects mode={route === 'projects' ? 'list' : route === 'projects-new' ? 'new' : 'edit'} projectId={resourceId}/>
   if (route === 'services' || route === 'services-new' || route === 'services-edit' || route === 'service-api-new' || route === 'service-api-edit') return <Services mode={route === 'services' ? 'list' : route === 'services-new' ? 'new' : route === 'services-edit' ? 'edit' : route === 'service-api-new' ? 'api-new' : 'api-edit'} resourceId={resourceId}/>
   if (route === 'permissions' || route === 'permissions-new' || route === 'permissions-edit') return <Permissions mode={route === 'permissions' ? 'list' : route === 'permissions-new' ? 'new' : 'edit'} permissionId={resourceId}/>
   if (route === 'usage') return <UsageReport/>

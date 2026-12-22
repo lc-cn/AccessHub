@@ -5,7 +5,7 @@ import { requireAdminActor } from '@/lib/admin-auth'
 import { recordActivity } from '@/lib/activity-log'
 import { parseBenefitInput, parseSubscriptionPlanPolicyInput } from '@/lib/admin-entitlements'
 import { db, withRequestDatabase } from '@/lib/db'
-import { activityLogs, apiServices, orders, payments, permissions as permissionDefinitions, planPermissionGrants, providerEvents, providerOfferMappings, redeemCodes, serviceApis, skus, subscriptionPlans, subscriptions, user } from '@/lib/db/schema'
+import { activityLogs, apiServices, orders, payments, permissions as permissionDefinitions, planPermissionGrants, projects, providerEvents, providerOfferMappings, redeemCodes, serviceApis, skus, subscriptionPlans, subscriptions, user } from '@/lib/db/schema'
 import { legacyDurationDays, parsePositiveInteger } from '@/lib/entitlements'
 import { openServiceAuth, parseServiceApiInput, parseServiceAuthInput, parseServiceAuthUpdate, parseServiceInput, presentServiceAuth, sealServiceAuth, type ServiceAuthType } from '@/lib/api-services'
 import { subscriptionStatuses, type SubscriptionStatus } from '@/lib/subscription-state'
@@ -24,6 +24,11 @@ function serializeApiService<T extends { authType: string; authConfigEncrypted: 
     console.error('[admin] service credential cannot be read', error instanceof Error ? error.message : error)
     return { ...publicService, authConfigured: false }
   }
+}
+
+async function projectExists(id: string) {
+  const [project] = await db.select({ id: projects.id }).from(projects).where(eq(projects.id, id)).limit(1)
+  return Boolean(project)
 }
 
 export async function GET(request: Request) {
@@ -60,9 +65,10 @@ export async function GET(request: Request) {
       wants('skus', 'afdian', 'codes') ? db.select({
         id: skus.id, code: skus.code, name: skus.name, description: skus.description, kind: skus.kind,
         planId: skus.planId, planName: subscriptionPlans.name, credits: skus.credits,
+        projectId: skus.projectId, projectName: projects.name, externalProduct: skus.externalProduct,
         durationValue: skus.durationValue, durationUnit: skus.durationUnit, active: skus.active,
         createdAt: skus.createdAt, updatedAt: skus.updatedAt,
-      }).from(skus).leftJoin(subscriptionPlans, eq(subscriptionPlans.id, skus.planId)).orderBy(desc(skus.updatedAt)) : Promise.resolve([]),
+      }).from(skus).leftJoin(subscriptionPlans, eq(subscriptionPlans.id, skus.planId)).leftJoin(projects, eq(projects.id, skus.projectId)).orderBy(desc(skus.updatedAt)) : Promise.resolve([]),
       wants('users') ? db.select({ id: user.id, name: user.name, email: user.email, image: user.image, role: user.role, createdAt: user.createdAt }).from(user).orderBy(desc(user.createdAt)).limit(500) : Promise.resolve([]),
       wants('logs') ? db.select().from(activityLogs).orderBy(desc(activityLogs.createdAt)).limit(500) : Promise.resolve([]),
     ])
@@ -156,6 +162,7 @@ export async function POST(request: Request) {
     if (!/^[A-Z0-9][A-Z0-9._-]{1,63}$/.test(code)) return NextResponse.json({ error: 'SKU 编码需为 2–64 位大写字母、数字、点、横线或下划线' }, { status: 400 })
     if (!name) return NextResponse.json({ error: '请输入 SKU 名称' }, { status: 400 })
     if (!benefit.ok) return NextResponse.json({ error: benefit.error }, { status: 400 })
+    if (benefit.value.projectId && !await projectExists(benefit.value.projectId)) return NextResponse.json({ error: '项目不存在' }, { status: 400 })
     const [sameCode] = await db.select({ id: skus.id }).from(skus).where(eq(skus.code, code)).limit(1)
     if (sameCode) return NextResponse.json({ error: 'SKU 编码已存在' }, { status: 409 })
     const [created] = await db.insert(skus).values({ id: randomUUID(), code, name, description: String(body.description || '').trim(), ...benefit.value, active: body.active !== false }).returning()
@@ -171,7 +178,7 @@ export async function POST(request: Request) {
       id: randomUUID(), code: `ACCS-${randomBytes(3).toString('hex').toUpperCase()}-${randomBytes(3).toString('hex').toUpperCase()}`,
       kind: sku.kind, planId: sku.planId, credits: sku.credits,
       durationDays: legacyDurationDays(sku.durationValue, sku.durationUnit as 'day' | 'month' | 'quarter' | 'year'),
-      durationValue: sku.durationValue, durationUnit: sku.durationUnit,
+      durationValue: sku.durationValue, durationUnit: sku.durationUnit, skuId: sku.id,
     }))
     await db.insert(redeemCodes).values(values)
     await recordActivity({ actorId, action: 'codes.generated', resourceType: 'sku', resourceId: sku.id, detail: `${sku.code} x ${requestedCount}` })
@@ -273,6 +280,7 @@ export async function PATCH(request: Request) {
     const name = String(body.name || '').trim()
     const benefit = parseBenefitInput(body)
     if (!skuId || !/^[A-Z0-9][A-Z0-9._-]{1,63}$/.test(code) || !name || !benefit.ok) return NextResponse.json({ error: benefit.ok ? 'SKU 信息不完整' : benefit.error }, { status: 400 })
+    if (benefit.value.projectId && !await projectExists(benefit.value.projectId)) return NextResponse.json({ error: '项目不存在' }, { status: 400 })
     const [sameCode] = await db.select({ id: skus.id }).from(skus).where(and(eq(skus.code, code), not(eq(skus.id, skuId)))).limit(1)
     if (sameCode) return NextResponse.json({ error: 'SKU 编码已存在' }, { status: 409 })
     const [updated] = await db.update(skus).set({ code, name, description: String(body.description || '').trim(), ...benefit.value, active: body.active !== false, updatedAt: new Date() }).where(eq(skus.id, skuId)).returning()

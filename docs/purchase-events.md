@@ -1,0 +1,73 @@
+# 购买事件
+
+用户在 AccessHub 购买由其他项目开通的商品后，AccessHub 通知该项目，由项目自行开通或续期。
+
+## 配置
+
+1. 在后台“项目”中新建项目，填写通知地址（公网 HTTPS，可不填，只用拉取接口）。
+2. 生成凭据，得到接口令牌 `ahp_…` 和签名密钥 `ahs_…`。两者只显示一次，重新生成后旧的立即失效。
+3. 新建类型为“项目商品”的 SKU，选择项目，填写项目自己的商品标识和月数。
+4. 为 SKU 生成兑换码，或在爱发电商品映射中选择它。
+
+用户兑换时才产生事件。兑换前必须绑定 ProfileHub；未绑定时兑换码不会被消耗。
+
+## 事件
+
+```json
+{
+  "id": "事件编号",
+  "type": "purchase.completed",
+  "version": 1,
+  "sequence": 12,
+  "occurredAt": "2026-12-22T03:00:00.000Z",
+  "application": "项目编码",
+  "data": {
+    "grantId": "一份权益的编号",
+    "orderId": null,
+    "externalOrderId": null,
+    "provider": null,
+    "product": "项目商品标识",
+    "skuCode": "HOSTING-1M",
+    "months": 1,
+    "amount": null,
+    "currency": null,
+    "buyer": { "issuer": "https://profilehub.example", "subject": "ProfileHub 的 sub" }
+  }
+}
+```
+
+- `type`：`purchase.completed` 表示开通或续期，`purchase.revoked` 表示撤销同一 `grantId` 的权益。撤销由管理员触发，不会自动退款。
+- `months`：正整数。事件不含到期日，由项目在现有到期时间上顺延。
+- `amount`：整笔订单金额，固定两位小数。一笔订单包含多份权益时会重复出现，不要累加。手动生成的兑换码没有订单，订单和金额字段为 `null`。
+
+## 接收推送
+
+请求为 `POST`，带有以下请求头：
+
+| 请求头 | 内容 |
+| --- | --- |
+| `X-AccessHub-Event-Id` | 事件编号 |
+| `X-AccessHub-Timestamp` | Unix 秒 |
+| `X-AccessHub-Signature` | `v1=` 加上 `HMAC-SHA256(签名密钥, 事件编号 + "." + 时间戳 + "." + 原始正文)` 的十六进制值 |
+
+接收方应当：
+
+1. 用原始正文校验签名，用常量时间比较，并拒绝时间差超过 5 分钟的请求。
+2. 按事件编号去重。事件可能重复或乱序到达。
+3. 先收到 `purchase.revoked` 时记下 `grantId`，之后到达的 `purchase.completed` 不再生效。
+4. 在 10 秒内返回 `2xx`。重定向按失败处理。
+
+失败后按指数退避重试，最多 12 次，之后需要管理员在后台重新投递。重试由 Commerce Worker 的定时任务触发，每 15 分钟检查一次。
+
+## 主动拉取
+
+```bash
+curl 'https://your-accesshub.example/api/downstream/v1/events?after=0&limit=100' \
+  -H 'Authorization: Bearer ahp_…'
+```
+
+返回 `{ "events": [], "nextCursor": 0, "hasMore": false }`。保存 `nextCursor`，下次作为 `after` 传入。`sequence` 在每个项目内按提交顺序递增，已读过的游标之前不会再出现新事件。建议定期拉取，以补上推送期间遗漏的事件。
+
+## 升级
+
+部署代码前先执行 `pnpm db:migrate`，它会应用 `0024_projects_and_purchase_events.sql`。旧版本代码可以在新结构上继续运行，所以迁移和部署之间不需要停机。

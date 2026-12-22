@@ -25,8 +25,13 @@ export function installProfileHubFetchRouter(issuer: string, binding: FetchBindi
   profileHubTransportInstalled = true
 }
 
+/** The issuer as ProfileHub states it in its tokens: without a trailing slash. */
+export function getProfileHubIssuer(env: Record<string, string | undefined> = process.env) {
+  return env.PROFILEHUB_ISSUER_URL?.trim().replace(/\/+$/, '') || null
+}
+
 export function getProfileHubOAuthConfig(env: Record<string, string | undefined> = process.env): GenericOAuthConfig | null {
-  const issuer = env.PROFILEHUB_ISSUER_URL?.trim().replace(/\/+$/, '')
+  const issuer = getProfileHubIssuer(env)
   const clientId = env.PROFILEHUB_CLIENT_ID?.trim()
   const clientSecret = env.PROFILEHUB_CLIENT_SECRET?.trim()
   if (!issuer && !clientId && !clientSecret) return null

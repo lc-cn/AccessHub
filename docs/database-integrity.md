@@ -69,7 +69,10 @@ so sections 1 to 3 are not needed. The command is manual and is not part of any
 deploy.
 
 The first line of the baseline, `baseline-through`, names the last migration it
-includes. Later upgrades apply only the migrations with a higher number.
+includes. `pnpm db:migrate` applies later files in order and records them in
+`schema_migrations`. A database that was maintained by hand has no such table yet;
+the command recognises one that is at `0023` and continues from there. If a later
+file was already applied by hand, name it once with `--applied-through=<file>`.
 
 The baseline seeds the `psp-afdian` payment provider and nothing else. Create the
 first subscription plan in the admin console; it becomes the default plan. Until
@@ -81,6 +84,7 @@ time zone. `db:init` prints a warning when the zone has another offset.
 
 ### When you add a migration
 
+Do not write `BEGIN` or `COMMIT` in the file; `db:migrate` runs it in a transaction.
 Update all three in the same change:
 
 1. the new `drizzle/NNNN_*.sql` file;

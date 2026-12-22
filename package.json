@@ -24,6 +24,7 @@
     "test": "node --experimental-strip-types --test lib/*.test.ts lib/**/*.test.ts workers/commerce/*.test.ts workers/edge/*.test.ts",
     "test:integration": "node --experimental-strip-types --import ./tests/integration/register-aliases.mjs --test --test-force-exit tests/integration/*.test.ts",
     "db:init": "node scripts/db-init.mjs",
+    "db:migrate": "node scripts/db-migrate.mjs",
     "typecheck": "next typegen && tsc --noEmit --incremental false && vinext build && tsc --noEmit -p workers/commerce/tsconfig.json",
     "dev:vinext": "vinext dev --port 3001",
     "build:vinext": "vinext build",

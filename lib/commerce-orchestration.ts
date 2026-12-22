@@ -297,7 +297,8 @@ async function fulfillVerifiedOrder(providerEventId: string, queryOrder: typeof 
     const codes = grants.flatMap(({ key, benefit, codeCount: count }) => {
       const mapping = storedMappings.find((item) => `afdian-${item.externalOfferType}:${item.externalOfferId}` === key)
       if (!mapping) throw new CommerceCommandError('resolved offer mapping disappeared', true)
-      const durationValue = benefit.kind === 'plan' ? identity.months : benefit.durationValue
+      // A plan runs for the months paid. A project product states its own months per item, repeated for each month paid.
+      const durationValue = benefit.kind === 'plan' ? identity.months : benefit.kind === 'external' ? benefit.durationValue * identity.months : benefit.durationValue
       const durationUnit = benefit.kind === 'plan' ? 'month' as const : benefit.durationUnit
       return Array.from({ length: count }, () => ({ skuId: mapping.skuId, row: {
         id: randomUUID(),
@@ -310,6 +311,7 @@ async function fulfillVerifiedOrder(providerEventId: string, queryOrder: typeof 
         durationUnit,
         orderId,
         subscriptionId: benefit.kind === 'plan' ? randomUUID() : null,
+        skuId: mapping.skuId,
       } }))
     })
     const values = codes.map((code) => code.row)

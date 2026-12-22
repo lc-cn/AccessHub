@@ -157,7 +157,8 @@ export function joinServiceUrl(baseUrl: string, path: string) {
   return base
 }
 
-function normalizeServiceBaseUrl(value: string): Result<string> {
+/** Accepts an address on the public Internet; used for upstreams and for webhook receivers. */
+export function normalizeServiceBaseUrl(value: string): Result<string> {
   try {
     const url = new URL(value.trim())
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error()
