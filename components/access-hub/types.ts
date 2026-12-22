@@ -35,6 +35,7 @@ export type DashboardData = {
   activeBenefits?: number
   creditsRemaining?: number
   afdian?: { linked: boolean; oauthConfigured: boolean }
+  profileHubLinkRequired?: boolean
   plans: DashboardPlan[]
 }
 
