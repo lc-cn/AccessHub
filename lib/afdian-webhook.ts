@@ -9,6 +9,8 @@ export type ParsedAfdianWebhook =
   | { outcome: 'probe'; order: AfdianOrderPayload; outTradeNo: string }
   | { outcome: 'paid'; order: AfdianOrderPayload; outTradeNo: string; afdianUserId: string; months: number }
 
+export type PaidAfdianOrder = Extract<ParsedAfdianWebhook, { outcome: 'paid' }>
+
 export function parseAfdianWebhook(raw: string): ParsedAfdianWebhook {
   let payload: { data?: { type?: string; order?: AfdianOrderPayload } }
   try {
@@ -17,9 +19,13 @@ export function parseAfdianWebhook(raw: string): ParsedAfdianWebhook {
     return { outcome: 'invalid', message: 'invalid json' }
   }
 
-  const order = payload.data?.order
-  const outTradeNo = String(order?.out_trade_no || '').trim()
-  if (payload.data?.type !== 'order' || !order || !outTradeNo) return { outcome: 'invalid', message: 'missing order' }
+  if (payload?.data?.type !== 'order' || !payload.data.order) return { outcome: 'invalid', message: 'missing order' }
+  return parseAfdianOrder(payload.data.order)
+}
+
+export function parseAfdianOrder(order: AfdianOrderPayload): ParsedAfdianWebhook {
+  const outTradeNo = String(order.out_trade_no || '').trim()
+  if (!outTradeNo) return { outcome: 'invalid', message: 'missing order' }
   if (Number(order.status) !== 2) return { outcome: 'ignored', message: 'ignored unpaid order' }
 
   const afdianPlanId = String(order.plan_id || '').trim()
