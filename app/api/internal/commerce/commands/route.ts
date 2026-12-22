@@ -6,8 +6,8 @@ import {
   dispatchPendingCommerceEvents,
   fulfillAfdianProviderEvent,
   reconcileSubscriptionPeriod,
-  retryFailedAfdianOrders,
 } from '@/lib/commerce-orchestration'
+import { retryFailedAfdianOrders } from '@/lib/afdian-order-retry'
 import { expireDueSubscriptions } from '@/lib/subscription-service'
 import { recordCommerceDeadLetter } from '@/lib/commerce-operations'
 

@@ -1,23 +1,33 @@
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
+import { after, before, beforeEach, test } from 'node:test'
 import { readAfdianOrderResponse } from '../../lib/afdian-orders.ts'
 import { parseAfdianWebhook, type PaidAfdianOrder } from '../../lib/afdian-webhook.ts'
 import { createTestSchema, runDbInit, type TestSchema } from './database.ts'
 
 let database: TestSchema
 let commerce: typeof import('../../lib/commerce-orchestration.ts')
+let retries: typeof import('../../lib/afdian-order-retry.ts')
+const realFetch = globalThis.fetch
+/** Outcome of the next private messages; nothing in this file reaches Afdian. */
+let messages = { accepted: true, sent: 0 }
 
 before(async () => {
   database = await createTestSchema()
   const result = await runDbInit(database.url)
   assert.equal(result.code, 0, result.stderr)
   process.env.DATABASE_URL = database.url
+  process.env.AFDIAN_USER_ID = 'creator'
+  process.env.AFDIAN_ADMIN_TOKEN = 'secret'
+  globalThis.fetch = (async () => { messages.sent += 1; return Response.json(messages.accepted ? { ec: 200 } : { ec: 500, em: 'busy' }) }) as typeof fetch
   commerce = await import('../../lib/commerce-orchestration.ts')
+  retries = await import('../../lib/afdian-order-retry.ts')
+  await database.client.query(`INSERT INTO "user" ("id", "name", "email") VALUES ('admin', 'Admin', 'admin')`)
   await database.client.query(`INSERT INTO "subscription_plans" ("id", "name", "rank") VALUES ('pro', 'Pro', 100)`)
   await database.client.query(`INSERT INTO "skus" ("id", "code", "name", "kind", "planId", "credits") VALUES ('sku-pro', 'PRO', 'Pro', 'plan', 'pro', NULL), ('sku-pack', 'PACK', 'Pack', 'credits', NULL, 10)`)
   await database.client.query(`INSERT INTO "provider_offer_mappings" ("id", "providerId", "externalOfferType", "externalOfferId", "skuId") VALUES ('m1', 'psp-afdian', 'sku', 'premium', 'sku-pro'), ('m2', 'psp-afdian', 'sku', 'pack', 'sku-pack')`)
 })
-after(() => database?.drop())
+after(() => { globalThis.fetch = realFetch; return database?.drop() })
+beforeEach(() => { messages = { accepted: true, sent: 0 } })
 
 type Order = Record<string, unknown> & { out_trade_no: string }
 const paidOrder = (outTradeNo: string, changes: Record<string, unknown> = {}): Order => ({ out_trade_no: outTradeNo, status: 2, user_id: 'buyer', plan_id: 'shop', month: 1, total_amount: '30.00', sku_detail: [{ sku_id: 'premium', count: 1 }], ...changes })
@@ -67,10 +77,10 @@ test('buyer, amount, months and products come from Afdian, not from the callback
 test('a failed order is retried once it is due, by one of several schedulers', async () => {
   const id = await receive(paidOrder('order-late'))
   await assert.rejects(commerce.fulfillAfdianProviderEvent(id, afdian(null)))
-  await commerce.retryFailedAfdianOrders(afdian(paidOrder('order-late')))
+  await retries.retryFailedAfdianOrders(afdian(paidOrder('order-late')))
   assert.deepEqual(await orderRows('order-late'), [], 'not due yet')
   await database.client.query(`UPDATE "provider_events" SET "nextAttemptAt" = '2020-01-01' WHERE "id" = $1`, [id])
-  await Promise.all([1, 2].map(() => commerce.retryFailedAfdianOrders(afdian(paidOrder('order-late')))))
+  await Promise.all([1, 2].map(() => retries.retryFailedAfdianOrders(afdian(paidOrder('order-late')))))
   assert.equal((await orderRows('order-late')).length, 1)
   const event = await eventRow(id)
   assert.deepEqual([event.status, event.nextAttemptAt, event.attemptCount], ['processed', null, 2])
@@ -87,7 +97,61 @@ test('a retried order without a product mapping is not scheduled again', async (
   const id = await receive(paidOrder('order-unmapped'))
   await assert.rejects(commerce.fulfillAfdianProviderEvent(id, afdian(null)))
   await database.client.query(`UPDATE "provider_events" SET "nextAttemptAt" = '2020-01-01' WHERE "id" = $1`, [id])
-  await commerce.retryFailedAfdianOrders(afdian(paidOrder('order-unmapped', { sku_detail: [{ sku_id: 'other', count: 1 }] })))
+  await retries.retryFailedAfdianOrders(afdian(paidOrder('order-unmapped', { sku_detail: [{ sku_id: 'other', count: 1 }] })))
   const event = await eventRow(id)
   assert.deepEqual([event.status, event.nextAttemptAt], ['failed', null])
+})
+
+const age = (table: 'provider_events' | 'orders', key: string, value: string, idle: string, received = idle) => database.client.query(`UPDATE "${table}" SET "updatedAt" = now() - $2::interval, "createdAt" = now() - $3::interval WHERE "${key}" = $1`, [value, idle, received])
+const delivery = async (outTradeNo: string) => (await database.client.query('SELECT "deliveryStatus", "deliveryAttempts" FROM "orders" WHERE "externalOrderId" = $1', [outTradeNo])).rows[0]
+
+test('a message that failed is sent by a later run, exactly once', async () => {
+  const order = paidOrder('order-message')
+  const id = await receive(order)
+  await commerce.fulfillAfdianProviderEvent(id, afdian(order))
+  messages.accepted = false
+  await age('orders', 'externalOrderId', 'order-message', '30 minutes')
+  assert.deepEqual(await retries.retryFailedAfdianOrders(), { completed: 0, failed: 1 })
+  messages = { accepted: true, sent: 0 }
+  assert.deepEqual(await retries.retryFailedAfdianOrders(), { completed: 0, failed: 0 }, 'not due yet')
+  await age('orders', 'externalOrderId', 'order-message', '30 minutes')
+  await Promise.all([1, 2, 3].map(() => retries.retryFailedAfdianOrders()))
+  assert.equal(messages.sent, 1)
+  assert.deepEqual(await delivery('order-message'), { deliveryStatus: 'sent', deliveryAttempts: 2 })
+})
+
+test('a message with an unknown outcome is left to an administrator', async () => {
+  const order = paidOrder('order-unknown-message')
+  await commerce.fulfillAfdianProviderEvent(await receive(order), afdian(order))
+  await database.client.query(`UPDATE "orders" SET "deliveryStatus" = 'unknown' WHERE "externalOrderId" = 'order-unknown-message'`)
+  await age('orders', 'externalOrderId', 'order-unknown-message', '30 minutes')
+  await retries.retryFailedAfdianOrders()
+  assert.equal(messages.sent, 0)
+})
+
+test('an order interrupted while processing is recovered, unless it is still active', async () => {
+  const order = paidOrder('order-stuck')
+  const id = await receive(order)
+  await database.client.query(`UPDATE "provider_events" SET "status" = 'processing', "workflowInstanceId" = 'order-' || "id" WHERE "id" = $1`, [id])
+  assert.deepEqual(await retries.retryFailedAfdianOrders(afdian(order)), { completed: 0, failed: 0 })
+  await age('provider_events', 'id', id, '1 day')
+  await receive(order)
+  assert.deepEqual(await retries.retryFailedAfdianOrders(afdian(order)), { completed: 1, failed: 0 })
+  assert.equal((await delivery('order-stuck')).deliveryStatus, 'sent')
+})
+
+test('an administrator can process an old order again, but not one in progress or done', async () => {
+  const order = paidOrder('order-ancient')
+  const id = await receive(order)
+  const retry = () => retries.retryAfdianOrder({ providerEventId: id, actorId: 'admin' }, afdian(order))
+  await assert.rejects(retry(), /10 分钟/)
+  await database.client.query(`UPDATE "provider_events" SET "status" = 'processing' WHERE "id" = $1`, [id])
+  await age('provider_events', 'id', id, '30 days')
+  assert.deepEqual(await retries.retryFailedAfdianOrders(afdian(order)), { completed: 0, failed: 0 })
+  const results = await Promise.allSettled([retry(), retry()])
+  assert.deepEqual(results.map((result) => result.status).sort(), ['fulfilled', 'rejected'])
+  await age('provider_events', 'id', id, '30 days')
+  await assert.rejects(retry(), /已处理完成/)
+  assert.equal((await orderRows('order-ancient')).length, 1)
+  assert.equal(messages.sent, 1)
 })

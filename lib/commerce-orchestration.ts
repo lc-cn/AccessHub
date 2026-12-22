@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { and, eq, inArray, isNotNull, lt, lte, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, lt, lte, or, sql } from 'drizzle-orm'
 import { afdianItemCount, resolveAfdianOrderGrants, resolveAfdianWebhookOffer, type AfdianOfferMapping } from '@/lib/afadian-benefits'
 import { buildRedemptionMessage, messageDeliveryAction, orderDurationMonths, type AfdianMessageStatus } from '@/lib/afdian-commerce'
 import { sendAfdianPrivateMessage } from '@/lib/afdian-messenger'
@@ -52,7 +52,8 @@ export async function recordAfdianProviderEvent(rawPayload: string, parsed: Extr
       updatedAt: now,
     }).onConflictDoUpdate({
       target: [providerEvents.providerId, providerEvents.externalEventId, providerEvents.type],
-      set: { rawPayload, updatedAt: now },
+      // Not `updatedAt`: a repeated callback is no progress and must not delay a retry.
+      set: { rawPayload },
     }).returning({ id: providerEvents.id, status: providerEvents.status })
 
     if (parsed.outcome === 'probe') return { providerEventId: providerEvent.id, outboxEventId: null, probe: true }
@@ -174,11 +175,11 @@ function orderIdentity(order: AfdianOrderPayload) {
 }
 
 // Longer than the whole retry schedule of the order workflow, so the periodic
-// retry below only takes over once the workflow has given up.
-const ORDER_RETRY_DELAY_MS = 20 * 60_000
-const ORDER_RETRY_WINDOW_MS = 7 * 24 * 60 * 60_000
+// retry only takes over once the workflow has given up.
+export const ORDER_RETRY_DELAY_MS = 20 * 60_000
+export const ORDER_RETRY_WINDOW_MS = 7 * 24 * 60 * 60_000
 
-type FulfillmentDependencies = { queryOrder?: typeof queryAfdianOrder }
+export type FulfillmentDependencies = { queryOrder?: typeof queryAfdianOrder }
 
 export async function fulfillAfdianProviderEvent(providerEventId: string, dependencies: FulfillmentDependencies = {}) {
   try {
@@ -197,32 +198,6 @@ export async function fulfillAfdianProviderEvent(providerEventId: string, depend
     }).where(and(eq(providerEvents.id, providerEventId), eq(providerEvents.status, 'processing'))).catch(() => {})
     throw error
   }
-}
-
-/** Retries paid orders whose workflow gave up, for example because Afdian was unreachable. */
-export async function retryFailedAfdianOrders(dependencies: FulfillmentDependencies = {}, limit = 5) {
-  const now = new Date()
-  const due = and(
-    eq(providerEvents.providerId, 'psp-afdian'),
-    eq(providerEvents.status, 'failed'),
-    isNotNull(providerEvents.workflowInstanceId),
-    lte(providerEvents.nextAttemptAt, now),
-  )
-  const candidates = await db.select({ id: providerEvents.id }).from(providerEvents).where(due).orderBy(providerEvents.nextAttemptAt).limit(limit)
-  let fulfilled = 0
-  let failed = 0
-  await Promise.all(candidates.map(async ({ id }) => {
-    const [claimed] = await db.update(providerEvents).set({ nextAttemptAt: new Date(now.getTime() + ORDER_RETRY_DELAY_MS) }).where(and(eq(providerEvents.id, id), due)).returning({ id: providerEvents.id })
-    if (!claimed) return
-    try {
-      await fulfillAfdianProviderEvent(id, dependencies)
-      await deliverAfdianProviderEvent(id)
-      fulfilled += 1
-    } catch {
-      failed += 1
-    }
-  }))
-  return { fulfilled, failed }
 }
 
 async function completeFulfilledOrder(executor: typeof db | Transaction, providerEventId: string, order: { id: string; termMonths: number }) {
