@@ -5,7 +5,7 @@ AccessHub runs on Cloudflare Workers through vinext. The migration keeps the exi
 - `http`: call a public HTTPS origin.
 - `worker_binding`: call another Worker through a private Service Binding, without public DNS or an Internet round trip.
 
-Keep the Vercel deployment serving production traffic until the Worker preview has passed the checks below.
+Production is moving back here from the Oracle host. Section 7 describes the cutover.
 
 ## 1. Authenticate Wrangler
 
@@ -177,13 +177,61 @@ secrets section, not in Workers Builds or GitHub.
 
 ## 7. Cut over the production domain
 
-After preview acceptance:
+`wrangler.jsonc` declares `l2cl.link` and `www.l2cl.link` as custom domains.
+Workers Builds has no terminal to ask in, so Wrangler replaces the existing DNS
+records for these names. **Merging that configuration to `master` is the cutover.**
 
-1. Attach the production custom domain to the `accesshub` Worker.
-2. Set `BETTER_AUTH_URL` to the final canonical HTTPS origin.
-3. Update the GitHub and Afdian OAuth callback URLs to that origin.
-4. Update the Afdian order webhook URL and run a real low-value fulfillment test.
-5. Move DNS traffic, monitor Worker logs and PostgreSQL connections, then retire the Vercel deployment only after a rollback window.
+Before merging:
+
+1. Turn off non-production branch builds for `accesshub` under Settings > Builds.
+   They run unmerged code with production secrets, and they upload versions that
+   are not deployed, which can make Wrangler refuse to edit secrets. Then let a
+   `master` build finish, so that the latest version is the deployed one. If the
+   next step still reports that the latest version is not deployed, redeploy
+   `master` and repeat it. Do not deploy a version created by
+   `wrangler versions secret`: it may contain unmerged code.
+2. Copy the settings of the running Node deployment to the Worker. Sessions,
+   two-factor secrets and stored upstream credentials only stay valid if
+   `BETTER_AUTH_SECRET` and `SERVICE_CREDENTIALS_KEY` are identical, and Commerce
+   commands need the same `COMMERCE_INTERNAL_SECRET`. The script prints names only:
+
+   ```bash
+   ssh <HOST> 'sudo cat /etc/accesshub/web.env' | node scripts/sync-worker-secrets.mjs --dry-run
+   ssh <HOST> 'sudo cat /etc/accesshub/web.env' | node scripts/sync-worker-secrets.mjs
+   ```
+
+   If the Node deployment uses a database on its own host, the script stops. Either
+   move that data first, or accept leaving it behind and run the script with
+   `--keep-database`. The Worker then keeps its own database, together with
+   `BETTER_AUTH_SECRET` and `SERVICE_CREDENTIALS_KEY`, which decrypt data stored there.
+3. Without `--keep-database`, compare the database it prints with
+   `pnpm exec wrangler hyperdrive get <ID>`. They must be the same database. In
+   either case, migrations must be applied through `0023`.
+   With `--keep-database`, the Worker database may hold older state. Before the
+   cutover, `outbox_events` must have no `pending`, `failed` or `publishing` rows,
+   because the Commerce schedule delivers them again, and the administrators must
+   all be accounts you recognise. Afterwards, void API keys and redeem codes that
+   were revoked or used on the previous host.
+4. Open `/api/health` and `/login` on the Worker's `workers.dev` address.
+5. Write down the current DNS records of both hostnames for rollback.
+
+After merging, wait for both Workers Builds checks, then:
+
+1. `https://l2cl.link/api/health` returns `200`; `www.l2cl.link` redirects to it.
+2. Sign in with ProfileHub, load `/dashboard`, and request one email code.
+3. Call one QQSign API. The `QQSIGN` binding uses the existing `qsign` Worker. Its
+   sessions are separate from the native process, so clients may need to
+   `/register` again.
+4. Confirm `commerce.subscription_reconciliation.completed` in the Commerce log
+   within 15 minutes.
+5. Stop `accesshub-web` on the previous host but keep its files. Otherwise the old
+   release stays reachable on `origin-accesshub.l2cl.link` with the production
+   database.
+6. Set `workers_dev` to `false` in `wrangler.jsonc`: firewall rules for `l2cl.link`
+   do not protect that address.
+
+The callback and webhook URLs do not change. For rollback and for retiring the
+previous host, see [oracle-deployment.md](./oracle-deployment.md).
 
 Production CI/CD and incident handling are documented in [operations-runbook.md](operations-runbook.md). The application still includes Vercel Analytics for migration compatibility. It is not part of the Cloudflare transport path; replace it with Cloudflare Web Analytics after cutover if production analytics are required.
 
