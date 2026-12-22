@@ -32,8 +32,8 @@ the deployment finishes.
 ## Suspend a user
 
 ProfileHub decides whether an account can sign in. Suspending a user in AccessHub only
-pauses their API calls and redemptions: open the user under `/admin/users`, enter a
-reason, and choose 暂停使用. This needs a recent Passkey or MFA verification.
+pauses their API calls and redemptions: open the user under `/admin/users`, choose
+暂停使用 at the end of 概览, and enter a reason. This needs a recent Passkey or MFA verification.
 
 - The gateway answers `403 user_suspended`. New API keys are refused as well.
 - Redeeming is refused and the code stays unused.
@@ -72,8 +72,8 @@ private-message request can have an unknown outcome.
 5. Record every manual decision in `activity_logs`.
 
 The Commerce Worker consumes its DLQ and persists each message in
-`commerce_dead_letters` before acknowledging it. Use `/admin/operations` to inspect
-the durable record. Only structurally valid messages are replayable; replay is a
+`commerce_dead_letters` before acknowledging it. Use 运行记录 → 失败任务
+(`/admin/logs?tab=tasks`) to inspect the durable record. Only structurally valid messages are replayable; replay is a
 manual, audited action and a record can be replayed only once. If persistence is
 unavailable, the DLQ consumer retries instead of acknowledging the message.
 
@@ -103,6 +103,7 @@ messages that definitely failed. A message with an `unknown` outcome is never
 sent again automatically.
 
 Older orders, and orders that failed because a product had no mapping, need an
-administrator: fix the cause, then choose 重新处理 on the event under 爱发电事件. This
+administrator: fix the cause, then choose 重新处理 on the order, or on
+the event under 订单 → 付款通知. This
 checks the order with Afdian again and cannot grant it twice. Prefer it to
 replaying a dead letter, which can be done only once.

@@ -8,11 +8,6 @@ import { ArrowLeft, CircleAlert, CircleCheck, RefreshCw, RotateCcw, Save, Search
 
 export type NoticeValue = { tone: 'success' | 'error'; text: string }
 
-/** 列表页顶部一行：左侧搜索，右侧主操作；手机上依次撑满宽度。 */
-export function ListToolbar({ query, setQuery, placeholder, children }: { query: string; setQuery: (value: string) => void; placeholder: string; children?: ReactNode }) {
-  return <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center"><SearchField value={query} onChange={setQuery} placeholder={placeholder}/>{children}</div>
-}
-
 export function SearchField({ value, onChange, placeholder }: { value: string; onChange: (value: string) => void; placeholder: string }) {
   return <div className="relative min-w-0 flex-1">
     <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
@@ -40,14 +35,6 @@ export function Empty({ title, detail, action }: { title: string; detail?: strin
 
 export function NoMatches({ query, onClear }: { query?: string; onClear: () => void }) {
   return <Empty title={query ? `没有匹配“${query}”的结果` : '没有符合条件的结果'} detail="换一个关键词，或清除条件后再看。" action={<button type="button" onClick={onClear} className="btn btn-secondary">清除条件</button>}/>
-}
-
-export function ListSkeleton({ rows = 3 }: { rows?: number }) {
-  return <div role="status" className="space-y-3"><span className="sr-only">正在加载</span>{Array.from({ length: rows }).map((_, index) => <div key={index} className="soft-card p-5"><div className="animate-pulse"><div className="h-4 w-40 max-w-1/2 rounded bg-muted"/><div className="mt-3 h-3 w-64 max-w-3/4 rounded bg-muted"/><div className="mt-4 h-3 w-1/3 rounded bg-muted"/></div></div>)}</div>
-}
-
-export function FormSkeleton() {
-  return <div role="status" className="soft-card mx-auto max-w-3xl p-6 sm:p-8"><span className="sr-only">正在加载</span><div className="animate-pulse space-y-6"><div className="h-6 w-48 rounded bg-muted"/>{[1, 2, 3, 4].map((item) => <div key={item}><div className="h-3 w-20 rounded bg-muted"/><div className="mt-2 h-10 rounded-xl bg-muted"/></div>)}</div></div>
 }
 
 export function BackLink({ href, children }: { href: string; children: ReactNode }) {

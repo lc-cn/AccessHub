@@ -1,5 +1,5 @@
-import { WorkspacePage } from '@/components/access-hub/workspace-page'
+import { redirect } from 'next/navigation'
 
-export default function PermissionsPage() {
-  return <WorkspacePage route="permissions"/>
+export default function Page() {
+  redirect('/admin/plans?tab=benefits')
 }

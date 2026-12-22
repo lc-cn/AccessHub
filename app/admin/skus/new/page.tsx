@@ -1,2 +1,5 @@
-import { WorkspacePage } from '@/components/access-hub/workspace-page'
-export default function Page() { return <WorkspacePage route="skus-new"/> }
+import { NewSku } from '@/components/admin/product-detail'
+
+export default function Page() {
+  return <NewSku/>
+}

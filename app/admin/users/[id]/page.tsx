@@ -1,5 +1,6 @@
-import { WorkspacePage } from '@/components/access-hub/workspace-page'
+import { UserDetail } from '@/components/admin/user-detail'
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  return <WorkspacePage route="user-detail" resourceId={(await params).id}/>
+  const { id } = await params
+  return <UserDetail key={id} id={id} tab="overview"/>
 }

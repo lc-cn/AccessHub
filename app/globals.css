@@ -120,6 +120,32 @@
   }
   a.soft-card:active { background-color: color-mix(in srgb, var(--muted) 50%, var(--card)); }
 
+  /* 后台列表：表头 40px，行至少 52px；768 以下每行是一张卡片，单元格用 data-label 写列名 */
+  .data-table {
+    width: 100%; font-size: 0.875rem; text-align: left; transition: opacity 120ms ease-out;
+    th { height: 2.5rem; padding-inline: 1rem; font-size: 0.75rem; font-weight: 500; white-space: nowrap; color: var(--muted-foreground); background: color-mix(in srgb, var(--muted) 45%, transparent); border-bottom: 1px solid var(--border); }
+    td { height: 3.25rem; padding: 0.625rem 1rem; vertical-align: middle; }
+    tbody tr + tr { border-top: 1px solid var(--border); }
+    [data-align='right'] { text-align: right; }
+    tr[data-link] { cursor: pointer; }
+    tr[data-link]:hover { background: color-mix(in srgb, var(--muted) 50%, transparent); }
+    tr[data-selected] { background: color-mix(in srgb, var(--primary) 9%, transparent); }
+    @media (width < 48rem) {
+      &, tbody, tr, td { display: block; width: 100%; }
+      thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      tr { position: relative; padding-block: 0.875rem; }
+      td { display: flex; justify-content: space-between; gap: 1rem; height: auto; padding: 0.25rem 1rem; text-align: right; overflow-wrap: anywhere; }
+      td[data-label]::before { content: attr(data-label); flex: none; color: var(--muted-foreground); }
+      td[data-label]:first-child, td[data-select] + td { justify-content: flex-start; text-align: left; padding-bottom: 0.5rem; }
+      td[data-label]:first-child::before, td[data-select] + td::before { content: none; }
+      td[data-select] { position: absolute; top: 0; right: 0; width: auto; padding: 1rem; }
+      td[data-select] + td { padding-right: 3rem; }
+      td[data-action]:empty { display: none; }
+      td[data-action] { padding-top: 0.625rem; }
+      td[data-action] > * { flex: 1; }
+    }
+  }
+
   /* 768 以下把表格改成逐条卡片，单元格用 data-label 写列名 */
   @media (width < 48rem) {
     .stack-table, .stack-table tbody, .stack-table tr, .stack-table td { display: block; width: 100%; }

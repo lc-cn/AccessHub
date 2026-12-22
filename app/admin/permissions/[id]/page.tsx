@@ -1,6 +1,6 @@
-import { WorkspacePage } from '@/components/access-hub/workspace-page'
+import { BenefitDetail } from '@/components/admin/benefit-detail'
 
-export default async function PermissionPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  return <WorkspacePage route="permissions-edit" resourceId={id}/>
+  return <BenefitDetail key={id} id={id}/>
 }

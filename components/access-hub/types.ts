@@ -46,21 +46,6 @@ export type AdminPlan = Omit<DashboardPlan, 'subscriberCount' | 'purchaseUrl'> &
   updatedAt: string
 }
 
-export type RedeemCode = {
-  id: string
-  code: string
-  kind: RedeemKind
-  planId: string | null
-  planName: string | null
-  credits: number | null
-  durationDays: number
-  durationValue: number
-  durationUnit: 'day' | 'month' | 'quarter' | 'year'
-  expiresAt: string | null
-  redeemedAt: string | null
-  createdAt: string
-}
-
 export type AfdianMapping = {
   id: string
   externalOfferType: 'plan' | 'sku'
@@ -128,10 +113,7 @@ export type Sku = { id: string; code: string; name: string; description: string;
 export type Project = { id: string; code: string; name: string; webhookUrl: string | null; tokenPrefix: string | null; enabled: boolean; createdAt: string; updatedAt: string }
 export type ProjectOption = Pick<Project, 'id' | 'code' | 'name'>
 export type ProjectEvent = { id: string; projectId: string; sequence: number; type: ProjectEventType; grantId: string; data: PurchaseEventData; deliveryStatus: 'pending' | 'delivering' | 'delivered' | 'failed' | 'pull_only'; deliveryAttempts: number; nextAttemptAt: string | null; deliveredAt: string | null; lastError: string | null; createdAt: string }
-export type AdminUser = { id: string; name: string; email: string; image: string | null; role: string; suspendedAt: string | null; createdAt: string }
-export type ActivityLog = { id: string; actorId: string | null; action: string; resourceType: string; resourceId: string | null; detail: string; createdAt: string }
 export type Subscription = { id: string; userId: string | null; userName: string | null; planId: string; planName: string; skuId: string | null; skuCode: string | null; providerId: string | null; status: 'pending_activation' | 'trialing' | 'active' | 'past_due' | 'paused' | 'canceled' | 'expired'; currentPeriodStart: string | null; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean; createdAt: string; updatedAt: string }
-export type Payment = { id: string; orderId: string; providerId: string | null; externalPaymentId: string | null; status: string; amount: string; currency: string; paidAt: string | null; createdAt: string }
 export type ServiceParameter = { name: string; location: 'query' | 'header' | 'path' | 'body'; dataType: 'string' | 'number' | 'boolean' | 'json'; required: boolean; description: string }
 export type ServiceApi = { id: string; serviceId: string; code: string; name: string; description: string; path: string; accept: string; requestBodyExample: string; method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; methods: Array<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'>; parameters: ServiceParameter[]; usageUnits: number; timeoutMs: number; enabled: boolean; createdAt: string; updatedAt: string }
 export type Permission = { id: string; code: string; name: string; description: string; planIds: string[]; serviceCount: number; createdAt: string; updatedAt: string }
@@ -191,5 +173,3 @@ export type AdminUserDetailData = {
   recentCalls: Array<{ id: string; serviceCode: string; apiCode: string; outcome: string; responseStatus: number; chargedUsageUnits: number; durationMs: number; createdAt: string }>
   plans: Array<{ id: string; name: string; projectName: string | null; rank: number; isDefault: boolean }>
 }
-
-export type AdminData = { plans: AdminPlan[]; projects: ProjectOption[]; codes: RedeemCode[]; afdianMappings: AfdianMapping[]; orders: Order[]; skus: Sku[]; users: AdminUser[]; logs: ActivityLog[]; subscriptions: Subscription[]; payments: Payment[]; providerEvents: ProviderEvent[]; services: ApiService[]; permissions: Permission[]; workerBindings: WorkerServiceBinding[]; afadianWebhookConfigured: boolean; afadianMessengerConfigured?: boolean }

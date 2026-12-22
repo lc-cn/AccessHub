@@ -1,2 +1,6 @@
-import { WorkspacePage } from '@/components/access-hub/workspace-page'
-export default async function Page({ params }: { params: Promise<{ id: string }> }) { return <WorkspacePage route="skus-edit" resourceId={(await params).id}/> }
+import { SkuDetail } from '@/components/admin/product-detail'
+
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  return <SkuDetail key={id} id={id} tab="overview"/>
+}

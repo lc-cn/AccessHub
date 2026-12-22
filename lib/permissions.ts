@@ -15,9 +15,9 @@ export function parsePermissionInput(body: Record<string, unknown>) {
   const name = String(body.name || '').trim()
   const description = String(body.description || '').trim()
   const planIds = Array.isArray(body.planIds) ? [...new Set(body.planIds.map(String).map((item) => item.trim()).filter(Boolean))] : []
-  if (!/^[a-z][a-z0-9._-]{2,127}$/.test(code)) return { ok: false, error: '权限编码需为 3–128 位小写字母、数字、点、横线或下划线，且以字母开头' } as const
-  if (!name || name.length > 80) return { ok: false, error: '权限名称需为 1–80 个字符' } as const
-  if (description.length > 500) return { ok: false, error: '权限说明不能超过 500 个字符' } as const
+  if (!/^[a-z][a-z0-9._-]{2,127}$/.test(code)) return { ok: false, error: 'API 权益编码需为 3–128 位小写字母、数字、点、横线或下划线，且以字母开头' } as const
+  if (!name || name.length > 80) return { ok: false, error: 'API 权益名称需为 1–80 个字符' } as const
+  if (description.length > 500) return { ok: false, error: 'API 权益说明不能超过 500 个字符' } as const
   return { ok: true, value: { code, name, description, planIds } } as const
 }
 
