@@ -83,10 +83,17 @@ function TestConsole({ api }: { api: CatalogApi }) {
     setRunning(true)
     const startedAt = performance.now()
     try {
-      const token = defaultApiKey || (await requestJson<{ token: string }>('/api/account/api-keys/default', { cache: 'no-store' })).token
+      const fetchToken = async () => (await requestJson<{ token: string }>('/api/account/api-keys/default', { cache: 'no-store' })).token
+      const send = (token: string) => { headers.set('authorization', `Bearer ${token}`); return fetch(target, { method, headers, body: requestBody }) }
+      const token = defaultApiKey || await fetchToken()
       if (!defaultApiKey) setDefaultApiKey(token)
-      headers.set('authorization', `Bearer ${token}`)
-      const response = await fetch(target, { method, headers, body: requestBody })
+      let response = await send(token)
+      // The cached key may have been replaced or revoked since. Retry only when the key
+      // really changed: otherwise the 401 came from the upstream and is the result to show.
+      if (response.status === 401 && defaultApiKey) {
+        const freshToken = await fetchToken().catch(() => token)
+        if (freshToken !== token) { setDefaultApiKey(freshToken); response = await send(freshToken) }
+      }
       const text = await response.text()
       setResult({ status: response.status, statusText: response.statusText, durationMs: Math.round(performance.now() - startedAt), usageUnits: response.headers.get('x-accesshub-usage-units'), contentType: response.headers.get('content-type') || 'text/plain', body: formatResponse(text, response.headers.get('content-type')) })
       requestWorkspaceRefresh()

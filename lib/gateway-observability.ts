@@ -1,8 +1,7 @@
-import { randomUUID } from 'node:crypto'
-
 export type GatewayOutcome = 'success' | 'rejected' | 'upstream_error'
 
 export type GatewayRequestFact = {
+  requestId: string
   userId: string
   apiKeyId: string | null
   serviceId: string
@@ -28,7 +27,7 @@ export async function recordGatewayRequest(fact: GatewayRequestFact) {
   try {
     const [{ db }, { gatewayRequests }] = await Promise.all([import('./db/index.ts'), import('./db/schema.ts')])
     await db.insert(gatewayRequests).values({
-      id: randomUUID(),
+      id: fact.requestId,
       userId: fact.userId,
       apiKeyId: fact.apiKeyId,
       serviceId: fact.serviceId,

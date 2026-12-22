@@ -1,9 +1,11 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { and, eq, gt, isNull, or } from 'drizzle-orm'
-import { apiKeys } from './db/schema.ts'
+import { and, eq, gt, isNull, or, sql } from 'drizzle-orm'
+import { activityLogs, apiKeys } from './db/schema.ts'
 import { openServiceAuth, sealServiceAuth } from './api-services.ts'
 
 const API_KEY_PREFIX = 'ahk_'
+const DEFAULT_API_KEY_NAME = '默认 API Key'
+const apiKeyMetadata = { id: apiKeys.id, name: apiKeys.name, kind: apiKeys.kind, prefix: apiKeys.prefix, expiresAt: apiKeys.expiresAt, lastUsedAt: apiKeys.lastUsedAt, revokedAt: apiKeys.revokedAt, createdAt: apiKeys.createdAt }
 
 export type ApiKeyRecord = {
   id: string
@@ -42,8 +44,25 @@ export async function createApiKey(userId: string, input: { name: string; expire
   const { db } = await import('./db/index.ts')
   const generated = generateApiKey()
   const kind = input.kind ?? 'custom'
-  const [created] = await db.insert(apiKeys).values({ id: randomUUID(), userId, name: input.name, kind, prefix: generated.prefix, keyHash: generated.keyHash, secretEncrypted: input.storeSecret ? sealServiceAuth({ token: generated.token }) : null, expiresAt: input.expiresAt }).returning({ id: apiKeys.id, name: apiKeys.name, kind: apiKeys.kind, prefix: apiKeys.prefix, expiresAt: apiKeys.expiresAt, lastUsedAt: apiKeys.lastUsedAt, revokedAt: apiKeys.revokedAt, createdAt: apiKeys.createdAt })
+  const [created] = await db.insert(apiKeys).values({ id: randomUUID(), userId, name: input.name, kind, prefix: generated.prefix, keyHash: generated.keyHash, secretEncrypted: input.storeSecret ? sealServiceAuth({ token: generated.token }) : null, expiresAt: input.expiresAt }).returning(apiKeyMetadata)
   return { apiKey: created, token: generated.token }
+}
+
+function newDefaultApiKey(userId: string) {
+  const generated = generateApiKey()
+  return {
+    token: generated.token,
+    values: {
+      id: randomUUID(),
+      userId,
+      name: DEFAULT_API_KEY_NAME,
+      kind: 'default',
+      prefix: generated.prefix,
+      keyHash: generated.keyHash,
+      secretEncrypted: sealServiceAuth({ token: generated.token }),
+      expiresAt: null,
+    },
+  }
 }
 
 export async function ensureDefaultApiKey(userId: string): Promise<{ id: string; secretEncrypted: string }> {
@@ -53,21 +72,44 @@ export async function ensureDefaultApiKey(userId: string): Promise<{ id: string;
   const [existing] = await selectDefault()
   if (existing?.secretEncrypted) return { id: existing.id, secretEncrypted: existing.secretEncrypted }
 
-  const generated = generateApiKey()
-  const [created] = await db.insert(apiKeys).values({
-    id: randomUUID(),
-    userId,
-    name: '默认 API Key',
-    kind: 'default',
-    prefix: generated.prefix,
-    keyHash: generated.keyHash,
-    secretEncrypted: sealServiceAuth({ token: generated.token }),
-    expiresAt: null,
-  }).onConflictDoNothing().returning({ id: apiKeys.id, secretEncrypted: apiKeys.secretEncrypted })
+  const [created] = await db.insert(apiKeys).values(newDefaultApiKey(userId).values).onConflictDoNothing().returning({ id: apiKeys.id, secretEncrypted: apiKeys.secretEncrypted })
   if (created?.secretEncrypted) return { id: created.id, secretEncrypted: created.secretEncrypted }
   const [concurrent] = await selectDefault()
   if (!concurrent?.secretEncrypted) throw new Error('Default API key could not be initialized')
   return { id: concurrent.id, secretEncrypted: concurrent.secretEncrypted }
+}
+
+/** Revokes the active default key, if any, and issues its replacement atomically. */
+export async function rotateDefaultApiKey(userId: string) {
+  const { db } = await import('./db/index.ts')
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`api_keys.default:${userId}`}))`)
+    // Rotations are serialized by the lock, but ensureDefaultApiKey does not take
+    // it and may insert a key between the two statements; revoke that one as well.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const now = new Date()
+      await tx.update(apiKeys).set({ revokedAt: now, updatedAt: now, secretEncrypted: null })
+        .where(and(eq(apiKeys.userId, userId), eq(apiKeys.kind, 'default'), isNull(apiKeys.revokedAt)))
+      const replacement = newDefaultApiKey(userId)
+      const [created] = await tx.insert(apiKeys).values(replacement.values).onConflictDoNothing().returning(apiKeyMetadata)
+      if (created) return { apiKey: created, token: replacement.token }
+    }
+    throw new Error('Default API key could not be replaced')
+  })
+}
+
+/** Revokes one unrevoked key of the given user, of any kind, with its audit entry. */
+export async function revokeApiKeyAsAdmin({ actorId, userId, keyId }: { actorId: string; userId: string; keyId: string }) {
+  const { db } = await import('./db/index.ts')
+  return db.transaction(async (tx) => {
+    const now = new Date()
+    const [revoked] = await tx.update(apiKeys).set({ revokedAt: now, updatedAt: now, secretEncrypted: null })
+      .where(and(eq(apiKeys.id, keyId), eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)))
+      .returning({ id: apiKeys.id, name: apiKeys.name, prefix: apiKeys.prefix })
+    if (!revoked) return null
+    await tx.insert(activityLogs).values({ id: randomUUID(), actorId, action: 'user.api_key.revoked', resourceType: 'user', resourceId: userId, detail: `${revoked.name} · ${revoked.prefix} · ${revoked.id}` })
+    return { id: revoked.id, revokedAt: now }
+  })
 }
 
 export async function getDefaultApiKeyToken(userId: string) {

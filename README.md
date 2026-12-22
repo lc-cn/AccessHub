@@ -4,13 +4,13 @@
 
 AccessHub 是面向 API 服务提供者的可自行部署的管理平台。管理员配置上游服务、接口和访问规则，用户在工作台获取 API Key、查看权益并测试接口；请求经过统一网关进行身份校验、权限检查、配额预留和用量结算。
 
-[部署文档](docs/cloudflare-deployment.md) · [身份接入](docs/profilehub-oidc.md) · [领域模型](CONTEXT.md) · [Issues](https://github.com/lc-cn/AccessHub/issues) · [Apache-2.0](LICENSE)
+[部署文档](docs/cloudflare-deployment.md) · [项目接入](docs/project-integration.md) · [身份接入](docs/profilehub-oidc.md) · [领域模型](CONTEXT.md) · [Issues](https://github.com/lc-cn/AccessHub/issues) · [Apache-2.0](LICENSE)
 
 ## 能做什么
 
 | 能力       | 当前实现                                                                               |
 | ---------- | -------------------------------------------------------------------------------------- |
-| 服务接入   | 管理上游服务与接口、请求参数白名单；支持 HTTP 上游和 Cloudflare Worker Service Binding |
+| 服务接入   | 管理上游服务与接口、请求参数白名单；支持 HTTP 上游、内网服务和 Cloudflare Worker Service Binding；可导入 OpenAPI 文档 |
 | 统一网关   | 服务端注入 Bearer、Header、Query 或 Basic Auth 凭据，统一校验用户权限                  |
 | API Key    | 默认 Key、自定义 Key、撤销、浏览器测试控制台；自定义 Key 仅创建时返回明文              |
 | 权限与配额 | 服务权限、计划阶梯、分钟限速、日/周/月配额及 Credits 额度回落                          |
@@ -43,7 +43,7 @@ curl 'https://your-accesshub.example/api/gateway/service-code/api-code?key=YOUR_
 
 实际 HTTP 方法与参数由管理员配置的接口决定。API Key 标识用户，服务访问权由用户当前权限决定。`key` 是 AccessHub 网关保留参数，不会转发给上游；上游凭据保留在服务端，不交给调用方。网关不跟随上游重定向。生产调用仍优先建议使用 Bearer Header，避免 URL 被浏览器历史、代理或访问日志记录。
 
-当前只有上游返回 **HTTP 200** 才结算配置的调用单位；网络失败、超时和其他状态不扣除配额。计划额度按付费计划、默认计划、Credits 的顺序回落，具体规则见 [领域模型](CONTEXT.md)。
+网关在调用上游前占用额度，只有上游返回 **HTTP 200** 才结算；网络失败、超时和其他状态会退回配额，但仍计入每分钟限速。计划额度按付费计划、默认计划、Credits 的顺序回落，具体规则见 [领域模型](CONTEXT.md)。
 
 ## 与 ProfileHub 一起使用
 
@@ -63,8 +63,6 @@ cd AccessHub
 pnpm install
 ```
 
-**数据库初始化仍需手动准备。** 当前 `drizzle/` 保存的是从历史结构演进的增量 SQL，第一份迁移依赖已有表，尚未提供可以直接从空库运行的一键初始化流程。请结合 [当前 Schema](lib/db/schema.ts) 和 [数据库完整性说明](docs/database-integrity.md) 准备数据库；不要把全部历史 SQL 当作空库建表脚本直接执行。
-
 在根目录创建 `.env.local`，配置自己的连接与独立随机密钥：
 
 ```dotenv
@@ -76,7 +74,17 @@ GITHUB_CLIENT_ID=your-github-client-id
 GITHUB_CLIENT_SECRET=your-github-client-secret
 ```
 
-GitHub 登录回调为 `http://localhost:3000/api/auth/callback/github`。数据库准备完成后运行：
+GitHub 登录回调为 `http://localhost:3000/api/auth/callback/github`。
+
+**初始化数据库。** 对一个空的 PostgreSQL 数据库执行一次：
+
+```bash
+pnpm db:init
+```
+
+该命令读取 `DATABASE_URL`（环境变量优先，其次是 `.env.local`），在单个事务中按 [基线 SQL](drizzle/baseline/schema.sql) 建出当前完整结构；目标 schema 已有任何表时会拒绝执行，不改动已有数据。数据库时区应为 UTC。已有数据的库不要使用它，应按编号手动执行 `drizzle/` 下尚未应用的增量 SQL，见 [数据库完整性说明](docs/database-integrity.md)。
+
+然后启动开发服务：
 
 ```bash
 pnpm dev
@@ -116,6 +124,8 @@ pnpm dev
 | `pnpm dev:vinext`   | Cloudflare 开发入口          |
 | `pnpm build:vinext` | 构建 Web Worker              |
 | `pnpm test`         | 业务及 Commerce Worker 测试  |
+| `pnpm test:integration` | 数据库集成测试，需要 `TEST_DATABASE_URL` 指向可丢弃的 PostgreSQL 数据库 |
+| `pnpm db:init`      | 初始化空数据库               |
 | `pnpm typecheck`    | 类型生成、检查及 vinext 构建 |
 
 页面与接口位于 `app/`，核心业务规则位于 `lib/`，异步商业流程位于 `workers/commerce/`，数据库迁移位于 `drizzle/`。

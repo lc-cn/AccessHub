@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { resolveAfdianWebhookOffer, type AfdianOfferMapping } from './afadian-benefits.ts'
+import { afdianItemCount, resolveAfdianOrderGrants, resolveAfdianWebhookOffer, type AfdianOfferMapping } from './afadian-benefits.ts'
 
 const mappings: AfdianOfferMapping[] = [{
   offerKey: 'afdian-plan:real-plan',
@@ -44,4 +44,29 @@ test('continues resolving configured mappings', () => {
 
   assert.equal(result.outcome, 'mapped')
   if (result.outcome === 'mapped') assert.equal(result.resolved.key, 'afdian-plan:real-plan')
+})
+
+const productMappings: AfdianOfferMapping[] = [
+  { offerKey: 'afdian-sku:premium', enabled: true, kind: 'plan', planId: 'pro', durationValue: 1, durationUnit: 'month', codesPerItem: 1 },
+  { offerKey: 'afdian-sku:sticker', enabled: true, kind: 'credits', credits: 10, durationValue: -1, durationUnit: 'month', codesPerItem: 2 },
+  { offerKey: 'afdian-sku:disabled', enabled: false, kind: 'credits', credits: 99, durationValue: -1, durationUnit: 'month', codesPerItem: 1 },
+  { offerKey: 'afdian-plan:base', enabled: true, kind: 'credits', credits: 5, durationValue: -1, durationUnit: 'month', codesPerItem: 3 },
+]
+
+test('each product in an order grants its own benefit in its own quantity', () => {
+  const { grants, unmappedSkuIds } = resolveAfdianOrderGrants(productMappings, 'base', [
+    { skuId: 'premium', count: 1 }, { skuId: 'sticker', count: 9 }, { skuId: 'disabled', count: 4 },
+  ])
+  assert.deepEqual(grants.map((grant) => [grant.key, grant.codeCount]), [['afdian-sku:premium', 1], ['afdian-sku:sticker', 18]])
+  assert.deepEqual(unmappedSkuIds, ['disabled'])
+})
+
+test('the plan mapping applies when no product is mapped', () => {
+  assert.deepEqual(resolveAfdianOrderGrants(productMappings, 'base', []).grants.map((grant) => [grant.key, grant.codeCount]), [['afdian-plan:base', 3]])
+  assert.deepEqual(resolveAfdianOrderGrants(productMappings, 'base', [{ skuId: 'variant', count: 2 }]).grants.map((grant) => [grant.key, grant.codeCount]), [['afdian-plan:base', 6]])
+  assert.deepEqual(resolveAfdianOrderGrants(productMappings, 'unknown', []).grants, [])
+})
+
+test('an unusable item count grants a single item', () => {
+  assert.deepEqual([3, '2', undefined, 0, -5, 1.5, 'x'].map(afdianItemCount), [3, 2, 1, 1, 1, 1, 1])
 })

@@ -52,3 +52,48 @@ ALTER TABLE "session" VALIDATE CONSTRAINT "session_user_fk";
 `VALIDATE CONSTRAINT` uses a lighter lock than creating the constraint and does
 not stop ordinary reads and writes for the duration of the historical scan.
 
+## Fresh databases: the baseline
+
+The steps above apply to a database that predates migration `0018`. A new, empty
+database does not replay the incremental files, because `0001` alters tables that
+were never created in this repository. Initialise it once with:
+
+```bash
+DATABASE_URL=postgresql://... pnpm db:init
+```
+
+`scripts/db-init.mjs` runs `drizzle/baseline/schema.sql` in one transaction. It
+refuses to run when the target schema already contains any table, and it never
+drops or alters existing objects. All constraints are created already validated,
+so sections 1 to 3 are not needed. The command is manual and is not part of any
+deploy.
+
+The first line of the baseline, `baseline-through`, names the last migration it
+includes. Later upgrades apply only the migrations with a higher number.
+
+The baseline seeds the `psp-afdian` payment provider and nothing else. Create the
+first subscription plan in the admin console; it becomes the default plan. Until
+then, billable gateway calls return `403 access_policy_missing`.
+
+Keep the database time zone at UTC. Columns are `timestamp` without time zone,
+the application reads them as UTC, and defaults such as `now()` use the session
+time zone. `db:init` prints a warning when the zone has another offset.
+
+### When you add a migration
+
+Update all three in the same change:
+
+1. the new `drizzle/NNNN_*.sql` file;
+2. `drizzle/baseline/schema.sql`, including its `baseline-through` line;
+3. `lib/db/schema.ts`, when the change is visible to the application.
+
+`pnpm test:integration` fails otherwise. It needs `TEST_DATABASE_URL`, creates
+randomly named schemas in that database and drops them afterwards. It compares
+the baseline with `lib/db/schema.ts`, and with the result of running every
+migration on top of `tests/integration/legacy-schema.sql`. That fixture is a
+reconstruction of the tables that existed before `0001`, so objects added by hand
+to an existing deployment are not covered.
+
+Differences that already exist between the migrations and `lib/db/schema.ts` are
+listed in `KNOWN_DIFFERENCES` in `tests/integration/baseline.test.ts`. The
+baseline follows the migrations in these cases.

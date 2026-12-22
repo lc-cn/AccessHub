@@ -16,6 +16,20 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: accesshub
+          POSTGRES_PASSWORD: accesshub
+          POSTGRES_DB: accesshub_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U accesshub -d accesshub_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v4
@@ -27,5 +41,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - run: pnpm test:integration
+        env:
+          TEST_DATABASE_URL: postgresql://accesshub:accesshub@localhost:5432/accesshub_test
       - run: pnpm typecheck
 

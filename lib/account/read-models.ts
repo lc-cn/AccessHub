@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, gt, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { AFDIAN_PROVIDER_ID } from '@/lib/afdian-oauth'
 import {
@@ -86,7 +86,8 @@ export async function getAccountSecurity(userId: string, currentSessionId: strin
 
 export async function getAccountApiKeys(userId: string) {
   return db.select({ id: apiKeys.id, name: apiKeys.name, kind: apiKeys.kind, prefix: apiKeys.prefix, expiresAt: apiKeys.expiresAt, lastUsedAt: apiKeys.lastUsedAt, revokedAt: apiKeys.revokedAt, createdAt: apiKeys.createdAt })
-    .from(apiKeys).where(eq(apiKeys.userId, userId)).orderBy(desc(apiKeys.createdAt)).limit(100)
+    // Unrevoked keys first, so that repeated rotations cannot push a live key past the limit.
+    .from(apiKeys).where(eq(apiKeys.userId, userId)).orderBy(sql`${apiKeys.revokedAt} is not null`, desc(apiKeys.createdAt)).limit(100)
 }
 
 export async function getAccountEntitlements(userId: string) {
@@ -152,7 +153,7 @@ export async function getAccountUsage(userId: string, days: 7 | 30 | 90 = 30) {
       .orderBy(apiUsage.usageDate),
     db.select({ date: sql<string>`to_char(${creditTransactions.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`, count: sql<number>`sum(-${creditTransactions.delta})::int`.mapWith(Number) })
       .from(creditTransactions)
-      .where(and(eq(creditTransactions.userId, userId), eq(creditTransactions.reason, 'api_usage'), lt(creditTransactions.delta, 0), gte(creditTransactions.createdAt, start)))
+      .where(and(eq(creditTransactions.userId, userId), inArray(creditTransactions.reason, ['api_usage', 'api_usage_refund']), gte(creditTransactions.createdAt, start)))
       .groupBy(sql`to_char(${creditTransactions.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`),
   ])
   const byDate = new Map<string, number>()

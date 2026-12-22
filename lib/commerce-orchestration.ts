@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { and, eq, inArray, lt, lte, or, sql } from 'drizzle-orm'
-import { resolveAfdianWebhookOffer } from '@/lib/afadian-benefits'
+import { afdianItemCount, resolveAfdianOrderGrants, resolveAfdianWebhookOffer, type AfdianOfferMapping } from '@/lib/afadian-benefits'
 import { buildRedemptionMessage, messageDeliveryAction, orderDurationMonths, type AfdianMessageStatus } from '@/lib/afdian-commerce'
 import { sendAfdianPrivateMessage } from '@/lib/afdian-messenger'
 import { parseAfdianWebhook, type AfdianOrderPayload, type ParsedAfdianWebhook } from '@/lib/afdian-webhook'
@@ -209,7 +209,7 @@ export async function fulfillAfdianProviderEvent(providerEventId: string) {
     eq(providerOfferMappings.enabled, true),
     eq(skus.active, true),
   ))
-  const resolution = resolveAfdianWebhookOffer(storedMappings.map((mapping) => ({
+  const offerMappings: AfdianOfferMapping[] = storedMappings.map((mapping) => ({
     offerKey: `afdian-${mapping.externalOfferType}:${mapping.externalOfferId}`,
     enabled: mapping.enabled,
     kind: mapping.kind as RedeemKind,
@@ -218,17 +218,17 @@ export async function fulfillAfdianProviderEvent(providerEventId: string) {
     durationValue: mapping.durationValue,
     durationUnit: mapping.durationUnit as EntitlementUnit,
     codesPerItem: mapping.codesPerItem,
-  })), identity)
+  }))
+  const resolution = resolveAfdianWebhookOffer(offerMappings, identity)
   if (resolution.outcome !== 'mapped') {
     const error = resolution.outcome === 'probe' ? 'probe event cannot be fulfilled' : 'no valid Afdian offer mapping for this plan or sku'
     await db.update(providerEvents).set({ status: resolution.outcome === 'probe' ? 'ignored' : 'failed', error, processedAt: new Date(), updatedAt: new Date() }).where(eq(providerEvents.id, providerEvent.id))
     throw new CommerceCommandError(error, false)
   }
 
-  const itemCount = identity.skuDetails.length
-    ? identity.skuDetails.reduce((total, item) => total + Math.max(0, Number(item.count) || 0), 0)
-    : 1
-  const codeCount = Math.max(1, itemCount) * resolution.resolved.benefit.codesPerItem
+  const { grants, unmappedSkuIds } = resolveAfdianOrderGrants(offerMappings, identity.afdianPlanId, identity.skuDetails
+    .map((item) => ({ skuId: String(item.sku_id || ''), count: afdianItemCount(item.count) })).filter((item) => item.skuId))
+  const codeCount = grants.reduce((total, grant) => total + grant.codeCount, 0)
   if (codeCount > 1000) throw new CommerceCommandError('order would generate more than 1000 codes', false)
 
   return db.transaction(async (tx) => {
@@ -243,29 +243,32 @@ export async function fulfillAfdianProviderEvent(providerEventId: string) {
       return { providerEventId, orderId: existing.id, duplicate: true, codeCount: existingCodes.length, months: existing.termMonths }
     }
 
-    if (resolution.resolved.benefit.kind === 'plan') {
-      const [plan] = await tx.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(eq(subscriptionPlans.id, resolution.resolved.benefit.planId!)).limit(1)
-      if (!plan) throw new CommerceCommandError('mapped subscription plan does not exist', false)
+    const planIds = [...new Set(grants.flatMap(({ benefit }) => benefit.kind === 'plan' ? [benefit.planId!] : []))]
+    if (planIds.length) {
+      const plans = await tx.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(inArray(subscriptionPlans.id, planIds))
+      if (plans.length !== planIds.length) throw new CommerceCommandError('mapped subscription plan does not exist', false)
     }
 
     const orderId = randomUUID()
-    const durationValue = resolution.resolved.benefit.kind === 'plan' ? identity.months : resolution.resolved.benefit.durationValue
-    const durationUnit = resolution.resolved.benefit.kind === 'plan' ? 'month' : resolution.resolved.benefit.durationUnit
-    const values = Array.from({ length: codeCount }, () => ({
-      id: randomUUID(),
-      code: `AFD-${randomBytes(4).toString('hex').toUpperCase()}-${randomBytes(4).toString('hex').toUpperCase()}`,
-      kind: resolution.resolved.benefit.kind,
-      planId: resolution.resolved.benefit.kind === 'plan' ? resolution.resolved.benefit.planId! : null,
-      credits: resolution.resolved.benefit.kind === 'credits' ? resolution.resolved.benefit.credits! : null,
-      durationDays: legacyDurationDays(durationValue, durationUnit),
-      durationValue,
-      durationUnit,
-      orderId,
-      subscriptionId: resolution.resolved.benefit.kind === 'plan' ? randomUUID() : null,
-    }))
-    await tx.insert(redeemCodes).values(values)
-    const matchedMapping = storedMappings.find((mapping) => `afdian-${mapping.externalOfferType}:${mapping.externalOfferId}` === resolution.resolved.key)
-    if (!matchedMapping) throw new CommerceCommandError('resolved offer mapping disappeared', true)
+    const codes = grants.flatMap(({ key, benefit, codeCount: count }) => {
+      const mapping = storedMappings.find((item) => `afdian-${item.externalOfferType}:${item.externalOfferId}` === key)
+      if (!mapping) throw new CommerceCommandError('resolved offer mapping disappeared', true)
+      const durationValue = benefit.kind === 'plan' ? identity.months : benefit.durationValue
+      const durationUnit = benefit.kind === 'plan' ? 'month' as const : benefit.durationUnit
+      return Array.from({ length: count }, () => ({ skuId: mapping.skuId, row: {
+        id: randomUUID(),
+        code: `AFD-${randomBytes(4).toString('hex').toUpperCase()}-${randomBytes(4).toString('hex').toUpperCase()}`,
+        kind: benefit.kind,
+        planId: benefit.kind === 'plan' ? benefit.planId! : null,
+        credits: benefit.kind === 'credits' ? benefit.credits! : null,
+        durationDays: legacyDurationDays(durationValue, durationUnit),
+        durationValue,
+        durationUnit,
+        orderId,
+        subscriptionId: benefit.kind === 'plan' ? randomUUID() : null,
+      } }))
+    })
+    const values = codes.map((code) => code.row)
     const [linkedAccount] = await tx.select({ userId: account.userId }).from(account).where(and(
       eq(account.providerId, 'afdian'),
       eq(account.accountId, identity.afdianUserId),
@@ -278,7 +281,7 @@ export async function fulfillAfdianProviderEvent(providerEventId: string) {
       externalOfferId: identity.afdianPlanId,
       externalOfferTitle: String(parsed.order.plan_title || parsed.order.title || '').trim(),
       userId: linkedAccount?.userId || null,
-      skuId: matchedMapping.skuId,
+      skuId: codes[0].skuId,
       status: 'paid',
       termMonths: identity.months,
       amount: String(parsed.order.total_amount || '').trim(),
@@ -286,14 +289,16 @@ export async function fulfillAfdianProviderEvent(providerEventId: string) {
       deliveryStatus: 'pending',
     })
     await tx.insert(payments).values({ id: randomUUID(), orderId, providerId: 'psp-afdian', externalPaymentId: identity.outTradeNo, status: 'succeeded', amount: String(parsed.order.total_amount || '').trim(), currency: 'CNY', paidAt: new Date() })
-    const subscriptionIds = values.flatMap((item) => item.subscriptionId ? [item.subscriptionId] : [])
-    if (subscriptionIds.length) {
-      await tx.insert(subscriptions).values(subscriptionIds.map((subscriptionId) => ({ id: subscriptionId, userId: linkedAccount?.userId || null, planId: resolution.resolved.benefit.planId!, skuId: matchedMapping.skuId, providerId: 'psp-afdian', status: 'pending_activation' })))
-      await tx.insert(subscriptionEvents).values(subscriptionIds.map((subscriptionId) => ({ id: randomUUID(), subscriptionId, type: 'payment_confirmed', toStatus: 'pending_activation', providerEventId: providerEvent.id, detail: `order:${orderId}` })))
+    const planCodes = codes.flatMap(({ skuId, row }) => row.subscriptionId && row.planId ? [{ id: row.subscriptionId, planId: row.planId, skuId }] : [])
+    if (planCodes.length) {
+      await tx.insert(subscriptions).values(planCodes.map((item) => ({ ...item, userId: linkedAccount?.userId || null, providerId: 'psp-afdian', status: 'pending_activation' })))
+      await tx.insert(subscriptionEvents).values(planCodes.map((item) => ({ id: randomUUID(), subscriptionId: item.id, type: 'payment_confirmed', toStatus: 'pending_activation', providerEventId: providerEvent.id, detail: `order:${orderId}` })))
     }
+    // Codes reference both the order and their subscription, so they go last.
+    await tx.insert(redeemCodes).values(values)
     const completedAt = new Date()
     await tx.update(providerEvents).set({ status: 'processed', processedAt: completedAt, error: null, updatedAt: completedAt }).where(eq(providerEvents.id, providerEvent.id))
-    await tx.insert(activityLogs).values({ id: randomUUID(), action: 'order.received', resourceType: 'order', resourceId: orderId, detail: `afdian:${identity.outTradeNo}` })
+    await tx.insert(activityLogs).values({ id: randomUUID(), action: 'order.received', resourceType: 'order', resourceId: orderId, detail: `afdian:${identity.outTradeNo}${unmappedSkuIds.length ? `；未配置映射、未发放的 SKU：${unmappedSkuIds.join('、')}` : ''}` })
     return { providerEventId, orderId, duplicate: false, codeCount: values.length, months: identity.months }
   })
 }

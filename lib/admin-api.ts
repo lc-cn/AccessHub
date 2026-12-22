@@ -10,14 +10,20 @@ import { legacyDurationDays, parsePositiveInteger } from '@/lib/entitlements'
 import { openServiceAuth, parseServiceApiInput, parseServiceAuthInput, parseServiceAuthUpdate, parseServiceInput, presentServiceAuth, sealServiceAuth, type ServiceAuthType } from '@/lib/api-services'
 import { subscriptionStatuses, type SubscriptionStatus } from '@/lib/subscription-state'
 import { transitionSubscription } from '@/lib/subscription-service'
-import { hasWorkerServiceBinding, workerServiceBindings } from '@/lib/worker-service-bindings'
+import { hasWorkerServiceBinding, listServiceBindings } from '@/lib/worker-service-bindings'
 import { parsePermissionInput } from '@/lib/permissions'
 import { invalidateServiceCatalog } from '@/lib/read-model-cache'
 
 // Internal handlers shared by the resource-oriented administrator routes.
 function serializeApiService<T extends { authType: string; authConfigEncrypted: string | null }>(service: T) {
   const { authConfigEncrypted, ...publicService } = service
-  return { ...publicService, ...presentServiceAuth(service.authType as ServiceAuthType, authConfigEncrypted) }
+  try {
+    return { ...publicService, ...presentServiceAuth(service.authType as ServiceAuthType, authConfigEncrypted) }
+  } catch (error) {
+    // One unreadable credential must not hide every other service from the administrator.
+    console.error('[admin] service credential cannot be read', error instanceof Error ? error.message : error)
+    return { ...publicService, authConfigured: false }
+  }
 }
 
 export async function GET(request: Request) {
@@ -98,7 +104,7 @@ export async function GET(request: Request) {
       codes: orderCodes.filter((code) => code.orderId === order.id),
       providerEvent: eventRows.find((event) => event.providerId === order.providerId && event.externalEventId === order.externalOrderId) ?? null,
     }))
-    return NextResponse.json({ plans, codes, afdianMappings: mappings, orders: fulfilledOrders, skus: skuRows, users, logs, subscriptions: subscriptionRows, payments: paymentRows, providerEvents: eventRows, services: serviceRows.map((service) => ({ ...serializeApiService(service), apis: serviceApiRows.filter((api) => api.serviceId === service.id) })), permissions: permissionCatalog, workerBindings: wants('services') ? workerServiceBindings : [], afadianWebhookConfigured: Boolean(process.env.AFDIAN_WEBHOOK_SECRET), afadianMessengerConfigured: Boolean(process.env.AFDIAN_USER_ID && process.env.AFDIAN_ADMIN_TOKEN) })
+    return NextResponse.json({ plans, codes, afdianMappings: mappings, orders: fulfilledOrders, skus: skuRows, users, logs, subscriptions: subscriptionRows, payments: paymentRows, providerEvents: eventRows, services: serviceRows.map((service) => ({ ...serializeApiService(service), apis: serviceApiRows.filter((api) => api.serviceId === service.id) })), permissions: permissionCatalog, workerBindings: wants('services') ? listServiceBindings() : [], afadianWebhookConfigured: Boolean(process.env.AFDIAN_WEBHOOK_SECRET), afadianMessengerConfigured: Boolean(process.env.AFDIAN_USER_ID && process.env.AFDIAN_ADMIN_TOKEN) })
   })
 }
 
@@ -189,7 +195,7 @@ export async function POST(request: Request) {
   if (body.type === 'service') {
     const parsed = parseServiceInput(body)
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
-    if (parsed.value.transport === 'worker_binding' && !hasWorkerServiceBinding(parsed.value.bindingName)) return NextResponse.json({ error: '请选择当前部署中已配置的 Worker 服务' }, { status: 400 })
+    if (parsed.value.transport === 'worker_binding' && !hasWorkerServiceBinding(parsed.value.bindingName)) return NextResponse.json({ error: '请选择当前部署中已配置的内网服务' }, { status: 400 })
     if (parsed.value.requiredPermissionId) {
       const [permission] = await db.select({ id: permissionDefinitions.id }).from(permissionDefinitions).where(eq(permissionDefinitions.id, parsed.value.requiredPermissionId)).limit(1)
       if (!permission) return NextResponse.json({ error: '所选权限不存在' }, { status: 400 })
@@ -278,7 +284,7 @@ export async function PATCH(request: Request) {
     const serviceId = String(body.serviceId || '')
     const parsed = parseServiceInput(body)
     if (!serviceId || !parsed.ok) return NextResponse.json({ error: parsed.ok ? '服务不能为空' : parsed.error }, { status: 400 })
-    if (parsed.value.transport === 'worker_binding' && !hasWorkerServiceBinding(parsed.value.bindingName)) return NextResponse.json({ error: '请选择当前部署中已配置的 Worker 服务' }, { status: 400 })
+    if (parsed.value.transport === 'worker_binding' && !hasWorkerServiceBinding(parsed.value.bindingName)) return NextResponse.json({ error: '请选择当前部署中已配置的内网服务' }, { status: 400 })
     if (parsed.value.requiredPermissionId) {
       const [permission] = await db.select({ id: permissionDefinitions.id }).from(permissionDefinitions).where(eq(permissionDefinitions.id, parsed.value.requiredPermissionId)).limit(1)
       if (!permission) return NextResponse.json({ error: '所选权限不存在' }, { status: 400 })

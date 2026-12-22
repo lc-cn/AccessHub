@@ -13,6 +13,7 @@ export type SecurityAction =
   | 'account.identity.linked'
   | 'account.api_key.created'
   | 'account.api_key.revoked'
+  | 'account.api_key.rotated'
 
 export type SecurityEvent = {
   actorId: string

@@ -8,5 +8,6 @@ export async function POST() {
   if (!session?.user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   const reservation = await reserveApiUsage(session.user.id)
   if (!reservation.ok) return NextResponse.json(reservation.body, { status: reservation.status })
-  return NextResponse.json(reservation)
+  const { charge: _charge, ...result } = reservation
+  return NextResponse.json(result)
 }
