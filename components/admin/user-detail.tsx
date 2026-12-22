@@ -10,7 +10,7 @@ import { groupPlansByScope, planLabel } from '@/lib/plan-tier'
 import { FormDialog } from './dialogs'
 import { formatDay, formatMoney, formatNumber, formatPercent, formatTime } from './format'
 import { reauthenticateFor, sendJson, useApi } from './hooks'
-import { Card, CopyText, DetailColumns, DetailFallback, Facts, Figures, PageHeader, RelatedList, Tabs } from './page'
+import { Card, CopyText, DangerCard, DangerRow, DetailColumns, DetailFallback, Facts, Figures, PageHeader, RelatedList, Tabs } from './page'
 import { Badge, callOutcomes, deliveryStatuses, StatusBadge, subscriptionStatuses, userRoles } from './status'
 import { DataTable, Day, NameCell } from './table'
 
@@ -38,7 +38,7 @@ export function UserDetail({ id, tab }: { id: string; tab: UserTab }) {
   }
 
   return <>
-    <PageHeader title={name} parent={parent} status={<StatusBadge of={userRoles} value={user.role}/>} description={user.email} action={<GrantDialog url={url} data={data} onGranted={async (text) => { setNotice({ tone: 'success', text }); await state.reload() }}/>}/>
+    <PageHeader title={name} parent={parent} status={<><StatusBadge of={userRoles} value={user.role}/>{user.suspendedAt && <Badge tone="danger">已暂停使用</Badge>}</>} description={user.email} action={<GrantDialog url={url} data={data} onGranted={async (text) => { setNotice({ tone: 'success', text }); await state.reload() }}/>}/>
     <Tabs label={name} items={tabs.map(([key, label, href]) => ({ label, href, current: key === tab }))}/>
     {notice && <div className="mb-5"><Notice value={notice}/></div>}
 
@@ -47,7 +47,7 @@ export function UserDetail({ id, tab }: { id: string; tab: UserTab }) {
         ['用户 ID', <CopyText key="id" value={user.id} label="用户 ID"/>],
         ['注册时间', formatDay(user.createdAt)],
         ['邮箱', user.emailVerified ? '已验证' : '未验证'],
-        ['登录方式', data.security.identities.map((item) => signIns[item.provider] ?? item.provider).join('、') || '无'],
+        ['登录方式', data.security.identities.length ? <span key="sign-ins" className="flex flex-col items-end gap-1">{data.security.identities.map((item) => <span key={item.id} className="inline-flex flex-wrap items-center justify-end gap-1.5">{signIns[item.provider] ?? item.provider}{item.disabledAt && <Badge tone="danger">已在 ProfileHub 停用</Badge>}</span>)}</span> : '无'],
         ['Passkey', `${data.security.passkeyCount} 个`],
         ['两步验证', data.security.hasTotp || user.twoFactorEnabled ? '已启用' : '未启用'],
         ['登录中的设备', `${data.security.activeSessionCount} 个`],
@@ -61,6 +61,7 @@ export function UserDetail({ id, tab }: { id: string; tab: UserTab }) {
       ]}/>
       <Card title="当前计划" description="默认计划始终包含，这里只列出额外获得的计划。"><RelatedList empty="没有额外计划，使用默认计划。" items={active.map((item) => ({ key: item.id, label: planLabel(item.planName, item.projectName), href: `/admin/plans/${item.planId}`, detail: `来自${sources[item.source] ?? item.source}`, aside: <span className="shrink-0 text-xs text-muted-foreground">{item.expiresAt ? `${formatDay(item.expiresAt)} 到期` : '永久'}</span> }))}/></Card>
       <Card title="订阅"><RelatedList empty="没有订阅记录。" items={data.subscriptions.map((item) => ({ key: item.id, label: item.planName, detail: item.currentPeriodEnd ? `当前周期到 ${formatDay(item.currentPeriodEnd)}` : '还没有开始计费', aside: <StatusBadge of={subscriptionStatuses} value={item.status}/> }))}/></Card>
+      <SuspensionCard url={url} name={name} suspendedAt={user.suspendedAt} onChanged={async (text) => { setNotice({ tone: 'success', text }); window.scrollTo({ top: 0 }); await state.reload() }}/>
     </DetailColumns>}
 
     {tab === 'entitlements' && <div className="space-y-6">
@@ -121,4 +122,20 @@ function GrantDialog({ url, data, onGranted }: { url: string; data: AdminUserDet
     <Field label="有效期"><select value={form.durationDays} onChange={(event) => edit({ durationDays: event.target.value })} className="access-input"><option value="7">7 天</option><option value="30">30 天</option><option value="90">90 天</option><option value="365">1 年</option><option value="-1">永久</option></select></Field>
     <Field label="补发原因" hint="4 到 240 个字，例如订单异常补偿和工单号"><textarea required minLength={4} maxLength={240} rows={3} value={form.reason} onChange={(event) => edit({ reason: event.target.value })} className="access-input resize-none"/></Field>
   </FormDialog>
+}
+
+/** 只影响 AccessHub。登录身份是否停用由 ProfileHub 决定，和这里互不影响。 */
+function SuspensionCard({ url, name, suspendedAt, onChanged }: { url: string; name: string; suspendedAt: string | null; onChanged: (text: string) => Promise<void> }) {
+  const [reason, setReason] = useState('')
+  const suspend = !suspendedAt
+  const verb = suspend ? '暂停' : '恢复'
+  const change = async () => {
+    await sendJson(`${url}/suspension`, 'PUT', { suspended: suspend, reason })
+    await onChanged(`已${verb}“${name}”的 API 调用和兑换。`)
+  }
+  return <DangerCard><DangerRow title={`${verb}使用`} detail={`${suspendedAt ? `已于 ${formatTime(suspendedAt)} 暂停。` : ''}只影响 AccessHub 的 API 调用和兑换，用户仍可以登录和查看。要禁止登录所有项目，请在 ProfileHub 停用账号。`}>
+    <FormDialog tone={suspend ? 'danger' : 'primary'} title={`${verb}“${name}”`} description={suspend ? '使用该用户 API Key 的程序会立即停止工作，用户也不能兑换。API Key、计划和 Credits 都会保留，可以随时恢复。' : '未撤销的 API Key 会立即恢复使用。如果 Key 已经泄露，请先逐个撤销。'} submitLabel={`${verb}使用`} pendingLabel={`正在${verb}…`} disabled={reason.trim().length < 4} onOpen={() => setReason('')} onSubmit={change} trigger={<button type="button" className={suspend ? 'btn btn-danger-quiet' : 'btn btn-secondary'}>{verb}使用</button>}>
+      <Field label={`${verb}原因`} hint="4 到 240 个字，会写入运行记录"><textarea required minLength={4} maxLength={240} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} className="access-input resize-none"/></Field>
+    </FormDialog>
+  </DangerRow></DangerCard>
 }

@@ -13,6 +13,7 @@ type FormDialogProps = {
   submitLabel: string
   pendingLabel: string
   disabled?: boolean
+  tone?: 'primary' | 'danger'
   onOpen?: () => void
   /** 抛出错误时弹窗保持打开并显示错误文字 */
   onSubmit: () => Promise<void>
@@ -20,7 +21,7 @@ type FormDialogProps = {
 }
 
 /** 新建对象等短表单。手机上贴底，桌面居中。 */
-export function FormDialog({ trigger, title, description, submitLabel, pendingLabel, disabled, onOpen, onSubmit, children }: FormDialogProps) {
+export function FormDialog({ trigger, title, description, submitLabel, pendingLabel, disabled, tone = 'primary', onOpen, onSubmit, children }: FormDialogProps) {
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -38,7 +39,7 @@ export function FormDialog({ trigger, title, description, submitLabel, pendingLa
         <div className="flex items-start justify-between gap-4 px-6 pb-3 pt-5"><div className="min-w-0"><Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>{description && <Dialog.Description className="mt-1 text-sm text-muted-foreground">{description}</Dialog.Description>}</div><Dialog.Close disabled={pending} aria-label="关闭" className="btn btn-ghost btn-icon -mr-3 -mt-2 shrink-0"><X size={17} aria-hidden/></Dialog.Close></div>
         <form onSubmit={(event) => void submit(event)} className="flex min-h-0 flex-col">
           <fieldset disabled={pending} className="min-h-0 min-w-0 space-y-4 overflow-y-auto px-6 py-2">{children}</fieldset>
-          <div className="px-6 pb-6 pt-4">{error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft px-3 py-2.5 text-sm text-danger">{error}</p>}<div className="grid gap-2 sm:flex sm:justify-end"><Dialog.Close disabled={pending} className="btn btn-secondary">取消</Dialog.Close><button disabled={pending || disabled} className="btn btn-primary max-sm:order-first">{pending ? pendingLabel : submitLabel}</button></div></div>
+          <div className="px-6 pb-6 pt-4">{error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft px-3 py-2.5 text-sm text-danger">{error}</p>}<div className="grid gap-2 sm:flex sm:justify-end"><Dialog.Close disabled={pending} className="btn btn-secondary">取消</Dialog.Close><button disabled={pending || disabled} className={`btn max-sm:order-first ${tone === 'danger' ? 'btn-danger' : 'btn-primary'}`}>{pending ? pendingLabel : submitLabel}</button></div></div>
         </form>
       </Dialog.Popup>
     </Dialog.Portal>

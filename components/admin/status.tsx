@@ -16,6 +16,7 @@ export function StatusBadge({ of, value }: { of: Statuses; value: string }) {
 
 export const enabledStatus: Statuses = { true: { label: '启用', tone: 'success' }, false: { label: '停用', tone: 'neutral' } }
 export const userRoles: Statuses = { admin: { label: '管理员', tone: 'info' }, user: { label: '普通用户', tone: 'neutral' } }
+export const userFilters: Statuses = { ...userRoles, suspended: { label: '已暂停使用', tone: 'danger' } }
 export const lifecycles: Statuses = {
   complete: { label: '已完成', tone: 'success' }, processing: { label: '处理中', tone: 'info' }, waiting: { label: '等待处理', tone: 'neutral' },
   failed: { label: '处理失败', tone: 'danger' }, unknown: { label: '待核对私信', tone: 'warning' }, unavailable: { label: '历史记录', tone: 'neutral' },

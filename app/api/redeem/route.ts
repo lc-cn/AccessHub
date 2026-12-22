@@ -6,6 +6,7 @@ import { planLabel } from '@/lib/plan-tier'
 import { db } from '@/lib/db'
 import { activityLogs, creditGrants, creditTransactions, orders, planEntitlements, projects, redeemCodes, subscriptionEvents, subscriptionPlans, subscriptions } from '@/lib/db/schema'
 import { headers } from 'next/headers'
+import { assertNotSuspended, USER_SUSPENDED_CODE, UserSuspendedError } from '@/lib/user-suspension'
 import { entitlementExpiresAt, type EntitlementUnit } from '@/lib/entitlements'
 import { transitionSubscription } from '@/lib/subscription-service'
 import { dispatchProjectEvents, findProjectBuyer, ProjectDisabledError, recordPurchaseCompleted } from '@/lib/project-events'
@@ -21,6 +22,7 @@ export async function POST(request: Request) {
   if (!code) return NextResponse.json({ error: '请输入兑换码' }, { status: 400 })
   const now = new Date()
   const redemption = db.transaction(async (tx) => {
+    await assertNotSuspended(tx, session.user.id)
     const [item] = await tx
       .update(redeemCodes)
       .set({ redeemedAt: now, redeemedBy: session.user.id })
@@ -67,6 +69,7 @@ export async function POST(request: Request) {
   let result: Awaited<typeof redemption>
   try { result = await redemption } catch (error) {
     if (error instanceof RedemptionRejected) return NextResponse.json({ error: error.message, code: 'profilehub_not_linked' }, { status: 409 })
+    if (error instanceof UserSuspendedError) return NextResponse.json({ error: `${error.message}兑换码没有被使用。`, code: USER_SUSPENDED_CODE }, { status: 403 })
     if (error instanceof ProjectDisabledError) return NextResponse.json({ error: '对应项目暂停服务，暂时不能兑换。兑换码没有被使用，请稍后再试。', code: 'project_disabled' }, { status: 409 })
     throw error
   }

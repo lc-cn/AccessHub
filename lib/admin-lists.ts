@@ -66,15 +66,19 @@ const count = sql<number>`count(*)::int`.mapWith(Number)
 const byStatus = (column: SQL | AnyPgColumn, status: string, groups: Record<string, string[]> = {}) =>
   !status ? undefined : groups[status] ? or(...groups[status].map((member) => sql`${column} = ${member}`)) : sql`${column} = ${status}`
 
+/** A suspended user keeps the role, so the role and the suspension can both be filtered. */
+const userState = sql<string>`${user.role} || case when ${user.suspendedAt} is null then '' else ':suspended' end`
+const userGroups = { admin: ['admin', 'admin:suspended'], user: ['user', 'user:suspended'], suspended: ['admin:suspended', 'user:suspended'] }
 const orderGroups = { attention: ['failed', 'unknown'] }
 
 const readers = {
   users: (db: Database, query: AdminListQuery) => {
     const matches = contains(query.q, user.name, user.email, user.id)
     return readPage(query,
-      () => db.select({ status: user.role, count }).from(user).where(matches).groupBy(user.role),
-      (limit, offset) => db.select({ id: user.id, name: user.name, email: user.email, image: user.image, role: user.role, createdAt: user.createdAt }).from(user)
-        .where(and(matches, byStatus(user.role, query.status))).orderBy(...orderBy(query.sort, { createdAt: user.createdAt, name: user.name }, user.id)).limit(limit).offset(offset))
+      () => db.select({ status: userState, count }).from(user).where(matches).groupBy(userState),
+      (limit, offset) => db.select({ id: user.id, name: user.name, email: user.email, image: user.image, role: user.role, suspendedAt: user.suspendedAt, createdAt: user.createdAt }).from(user)
+        .where(and(matches, byStatus(userState, query.status, userGroups))).orderBy(...orderBy(query.sort, { createdAt: user.createdAt, name: user.name }, user.id)).limit(limit).offset(offset),
+      userGroups)
   },
   subscriptions: (db: Database, query: AdminListQuery) => {
     const matches = and(

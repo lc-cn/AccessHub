@@ -51,9 +51,20 @@ test('pages through every row once and reports the total', async () => {
 
 test('counts every status for the search, whichever status is chosen', async () => {
   const page = await read('users', 'q=u1%40&status=user')
-  assert.deepEqual(page.counts, { all: 1, admin: 1 })
+  assert.deepEqual(page.counts, { all: 1, admin: 1, user: 0, suspended: 0 })
   assert.equal(page.total, 0)
   assert.deepEqual(ids(page), [])
+})
+
+test('finds suspended users, who keep their role', async () => {
+  await database.client.query(`UPDATE "user" SET "suspendedAt" = now() WHERE "id" IN ('u1', 'u2')`)
+  const page = await read('users', 'status=suspended&sort=createdAt')
+  assert.deepEqual(ids(page), ['u1', 'u2'])
+  assert.equal(page.total, 2)
+  assert.ok(page.items.every((item) => item.suspendedAt))
+  assert.deepEqual([page.counts.all, page.counts.admin, page.counts.user], [46, 1, 45])
+  assert.deepEqual(ids(await read('users', 'status=admin')), ['u1'])
+  await database.client.query(`UPDATE "user" SET "suspendedAt" = NULL`)
 })
 
 test('searches wildcard characters literally and ignores unknown sort columns', async () => {
