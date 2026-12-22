@@ -34,7 +34,7 @@ export async function POST(request: Request) {
       if (!item.skuId || !item.projectId || !item.externalProduct) throw new Error('external redeem code has no product')
       const buyer = await findProjectBuyer(tx, session.user.id)
       // Throwing rolls the claim back, so the code can still be used after linking.
-      if (!buyer) throw new RedemptionRejected('此商品需要先绑定 ProfileHub 账号，请在个人中心的登录身份中绑定后再兑换。')
+      if (!buyer) throw new RedemptionRejected('此商品需要关联 ProfileHub 账号，请用 ProfileHub 重新登录后再兑换。')
       const event = await recordPurchaseCompleted(tx, { grantId: item.id, skuId: item.skuId, projectId: item.projectId, product: item.externalProduct, orderId: item.orderId, months: item.durationValue, buyer })
       if (item.orderId) await tx.update(orders).set({ userId: session.user.id, updatedAt: now }).where(and(eq(orders.id, item.orderId), isNull(orders.userId)))
       await tx.insert(activityLogs).values({ id: randomUUID(), actorId: session.user.id, action: 'code.redeemed', resourceType: 'redeem_code', resourceId: item.id, detail: `project:${event.projectCode}:${item.externalProduct}` })

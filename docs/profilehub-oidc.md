@@ -16,32 +16,33 @@ PROFILEHUB_CLIENT_ID=在IdP控制台获取
 PROFILEHUB_CLIENT_SECRET=在IdP控制台获取
 ```
 
-IdP 必须配置 RSA PKCS8 私钥；本项目不持有该私钥，使用 Discovery/JWKS 验证 ID Token。先启动 IdP，确认 Discovery 可访问，再用 `pnpm dev --port 3001` 启动本项目。配置完整后登录页显示“使用 ProfileHub 登录”；不配置时不注册该 provider。
+IdP 必须配置 RSA PKCS8 私钥；本项目不持有该私钥，使用 Discovery/JWKS 验证 ID Token。先启动 IdP，确认 Discovery 可访问，再用 `pnpm dev --port 3001` 启动本项目。ProfileHub 是唯一的登录方式，没有配置时无法登录。
 
 退出登录只结束 AccessHub 的会话，ProfileHub 保持登录，和用 GitHub 登录的网站一样；之后再点“使用 ProfileHub 登录”通常会直接登录。退出后的登录页提供次要入口“同时退出 ProfileHub”，供公用电脑使用：它跳到 `/oauth/logout`（带 `client_id` 和已登记的 `post_logout_redirect_uri`），在 ProfileHub 确认后返回 `/login`。其他接入 ProfileHub 的项目也按这个约定：默认只退出自己，不弹窗询问。
 
-GitHub/爱发电仍然可用。账号保持禁止隐式链接；如果 ProfileHub 用户邮箱与已有账号相同，应通过明确的绑定流程连接账号。ProfileHub 在 `trustedProviders` 里，只是让已登录用户能绑定邮箱未验证的 ProfileHub 账号；`disableImplicitLinking` 必须保持开启，否则会按邮箱自动合并账号。
+爱发电只能由已登录用户绑定，用来识别购买订单，不能登录。
 
 生产配置使用 HTTPS 和真实域名，回调必须逐字登记。服务器 Secret 不得设置为 NEXT_PUBLIC_*。本次未修改原有数据库环境变量。
 
-## 登录方式统一到 ProfileHub
+## 只用 ProfileHub 登录
 
-第一步（当前）：Passkey、验证器在 ProfileHub 的安全设置（`/profile?tab=security`）管理，AccessHub 不再接受新的 Passkey、验证器和 GitHub 绑定。以前添加的继续有效，也可以移除。没有关联 ProfileHub 的用户会在控制台首页和个人中心看到绑定提示；绑定由用户登录后主动完成，按 ProfileHub 的 `sub` 记录，不会因为邮箱相同自动合并。
+注册、密码、Passkey、验证器、GitHub 登录和找回密码都在 ProfileHub 完成，AccessHub 不再提供，也不再发送邮件。以前的 GitHub、邮箱密码、Passkey 和验证器记录仍留在数据库里，但不能用来登录。用户、订单、Credits 和 API Key 不受影响。
 
-敏感操作的重新验证使用邮箱验证码或以前添加的 Passkey；通过 ProfileHub 登录本身不算近期强验证。绑定登录方式、移除旧 Passkey 和关闭双重验证都要求近期强验证。
+### 以前的用户认领账户
 
-第二步：用户都关联后，再关闭其他登录方式。关闭前先用下面的只读查询确认还有多少人没有关联：
+第一次用 ProfileHub 登录时，满足以下全部条件，会自动接回原来的账户，之后按 `sub` 识别：
 
-```sql
-SELECT u.role,
-       count(*) AS total,
-       count(*) FILTER (WHERE NOT EXISTS (
-         SELECT 1 FROM account a WHERE a."userId" = u.id AND a."providerId" = 'profilehub'
-       )) AS not_linked
-FROM "user" u
-GROUP BY u.role
-ORDER BY u.role;
-```
+- ProfileHub 和 AccessHub 两边的邮箱相同，并且**都已验证**；
+- 原账户没有关联其他 ProfileHub 账号；
+- 原账户不是管理员。
+
+不满足时拒绝登录，不会合并，也不会另建账户。邮箱不同的用户会得到一个新账户。这些情况由管理员核实身份后手动关联，步骤见 [运维手册](operations-runbook.md#link-an-account-by-hand)。规则在 `lib/account/profilehub-identity.ts`。`profilehub` 在 `trustedProviders` 里，Better Auth 自己不检查它的邮箱是否已验证，所以不能去掉 `user.validateUserInfo`。
+
+### 敏感操作的重新验证
+
+管理 API Key、绑定爱发电、结束其他会话和后台的敏感操作，要求 15 分钟内（`FRESH_SESSION_MAX_AGE_MINUTES`）在 ProfileHub 登录过。会话按 ID Token 的 `auth_time` 记录这个时间；单点登录直接返回时，`auth_time` 是以前的时间，不会算作刚刚登录。
+
+时间过久时，`/reauthenticate` 带 `prompt=login` 跳到 ProfileHub，返回后更新当前会话。必须是当前账户关联的同一个 `sub`；同一浏览器换成别的 ProfileHub 账号会被拒绝。
 
 在 ProfileHub 仓库可运行：
 
@@ -59,12 +60,12 @@ Better Auth 1.7.4 的刷新接口按账户记录的 accountId 选择账号，不
 
 收到通知后：
 
-- 该用户的登录会话全部结束，所有登录方式都被拒绝，API Key 返回 `403 account_disabled`。订单、计划和 Credits 都保留。
+- 该用户的登录会话全部结束，不能登录，API Key 返回 `403 account_disabled`。订单、计划和 Credits 都保留。
 - 账号恢复后，用户使用 ProfileHub 重新登录一次，即可解除。只恢复账号而不登录，API Key 不会恢复。
 - 与管理员在 AccessHub 设置的“暂停使用”互不影响，任何一方都不会解除另一方。
 - 普通登出的通知只结束通知时间之前的会话。
 
-令牌无效时返回 400；读不到公钥或数据库暂时不可用时返回 503，由 ProfileHub 重试。重复处理同一通知没有副作用，所以不保存 `jti`。未绑定 ProfileHub 的用户不受影响；绑定后用户不能自行解除，否则通知找不到对应用户。
+令牌无效时返回 400；读不到公钥或数据库暂时不可用时返回 503，由 ProfileHub 重试。重复处理同一通知没有副作用，所以不保存 `jti`。用户不能自行解除 ProfileHub 关联，否则通知找不到对应用户。
 
 ## 域名与配置迁移
 

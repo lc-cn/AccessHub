@@ -9,11 +9,6 @@
       "workerd": "./lib/platform-bindings.cloudflare.ts",
       "worker": "./lib/platform-bindings.cloudflare.ts",
       "default": "./lib/platform-bindings.ts"
-    },
-    "#accesshub-email-transport": {
-      "workerd": "./lib/email/transport.cloudflare.ts",
-      "worker": "./lib/email/transport.cloudflare.ts",
-      "default": "./lib/email/transport.ts"
     }
   },
   "scripts": {
@@ -36,7 +31,6 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",
-    "@better-auth/passkey": "1.7.7",
     "@types/pg": "^8.23.1",
     "@vercel/analytics": "1.6.1",
     "better-auth": "^1.7.7",
@@ -46,7 +40,6 @@
     "jose": "6.2.3",
     "lucide-react": "^1.16.0",
     "next": "16.4.5",
-    "nodemailer": "10.1.4",
     "pg": "^8.23.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
@@ -59,7 +52,6 @@
     "@cloudflare/workers-types": "^5.20260916.1",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^24",
-    "@types/nodemailer": "^8.0.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vinext/cloudflare": "1.0.0-beta.8",

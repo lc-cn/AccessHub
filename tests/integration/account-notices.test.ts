@@ -8,8 +8,8 @@ import { createTestSchema, runDbInit, type TestSchema } from './database.ts'
 
 const LOGOUT = 'http://schemas.openid.net/event/backchannel-logout'
 const DISABLED = 'https://schemas.openid.net/secevent/risc/event-type/account-disabled'
+const DISABLED_ERROR = (error: { body?: { code?: string } }) => error.body?.code === 'ACCOUNT_DISABLED'
 const PURGED = 'https://schemas.openid.net/secevent/risc/event-type/account-purged'
-const password = 'a-long-test-password'
 
 let database: TestSchema
 let provider: Server
@@ -44,7 +44,6 @@ before(async () => {
     BETTER_AUTH_SECRET: 'integration-test-auth-secret-0123456789',
     BETTER_AUTH_URL: 'http://localhost:3000',
     PROFILEHUB_ISSUER_URL: issuer, PROFILEHUB_CLIENT_ID: 'accesshub', PROFILEHUB_CLIENT_SECRET: 'x',
-    SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', SMTP_USER: 'x', SMTP_PASS: 'x', SMTP_FROM: 'x@example.com',
   })
   keys = await import('../../lib/api-keys.ts')
   suspension = await import('../../lib/user-suspension.ts')
@@ -57,9 +56,7 @@ const now = () => Math.floor(Date.now() / 1000)
 
 async function createUser() {
   const id = randomUUID()
-  const { password: hasher } = await auth.$context
   await database.client.query('INSERT INTO "user" ("id", "name", "email", "emailVerified") VALUES ($1, $1, $2, true)', [id, `${id}@example.com`])
-  await database.client.query(`INSERT INTO "account" ("id", "accountId", "providerId", "userId", "password") VALUES ($1, $1, 'credential', $1, $2)`, [id, await hasher.hash(password)])
   await database.client.query(`INSERT INTO "account" ("id", "accountId", "providerId", "userId") VALUES ($1, $2, 'profilehub', $3)`, [randomUUID(), `sub-${id}`, id])
   return id
 }
@@ -70,11 +67,8 @@ async function storeIdToken(userId: string, iat: number) {
   await database.client.query(`UPDATE "account" SET "idToken" = $1 WHERE "accountId" = $2`, [token, `sub-${userId}`])
 }
 
-// Each call comes from its own address, so the sign-in rate limit does not apply.
-let address = 0
-const signIn = (id: string) => auth.handler(new Request('http://localhost:3000/api/auth/sign-in/email', {
-  method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost:3000', 'cf-connecting-ip': `203.0.113.${address += 1}` }, body: JSON.stringify({ email: `${id}@example.com`, password }),
-}))
+/** Creates the session of a sign-in, with the checks that belong to it. */
+const signIn = async (id: string) => (await auth.$context).internalAdapter.createSession(id)
 const sessionCount = async (id: string) => (await database.client.query('SELECT 1 FROM "session" WHERE "userId" = $1', [id])).rowCount
 const disabledAt = async (id: string) => (await database.client.query('SELECT "disabledAt" FROM "account" WHERE "accountId" = $1', [`sub-${id}`])).rows[0].disabledAt
 
@@ -96,13 +90,11 @@ test('a disabled account is signed out and refused until a newer ProfileHub sign
   assert.equal(await sessionCount(userId), 0)
   assert.equal(await sessionCount(other), 1)
   await assert.rejects(keys.authenticateApiKey(token), { code: 'account_disabled' })
-  const refused = await signIn(userId)
-  assert.equal(refused.status, 403, 'an ID token of the same second does not lift it')
-  assert.equal((await refused.json()).code, 'ACCOUNT_DISABLED')
+  await assert.rejects(signIn(userId), DISABLED_ERROR, 'an ID token of the same second does not lift it')
   assert.equal(await sessionCount(userId), 0)
 
   await storeIdToken(userId, toe + 1)
-  assert.equal((await signIn(userId)).status, 200)
+  await signIn(userId)
   assert.equal(await disabledAt(userId), null)
   assert.equal((await keys.authenticateApiKey(token))?.userId, userId)
 
@@ -120,7 +112,7 @@ test('deleting an account disables it too, and an older notice never moves the t
   assert.equal(await send(await notice(userId, toe, [LOGOUT, PURGED])), 204)
   assert.equal(await send(await notice(userId, toe - 100)), 204)
   await storeIdToken(userId, toe - 50)
-  assert.equal((await signIn(userId)).status, 403)
+  await assert.rejects(signIn(userId), DISABLED_ERROR)
 })
 
 test('ProfileHub and an administrator do not lift each other', async () => {
@@ -130,7 +122,7 @@ test('ProfileHub and an administrator do not lift each other', async () => {
   await suspension.setUserSuspended({ actorId, userId, suspended: true, reason: '滥用接口' })
   await send(await notice(userId, toe))
   await storeIdToken(userId, toe + 1)
-  assert.equal((await signIn(userId)).status, 200)
+  await signIn(userId)
   await assert.rejects(keys.authenticateApiKey(token), { code: 'user_suspended' })
 
   await send(await notice(userId, toe + 10))
@@ -172,29 +164,6 @@ test('an unknown subject is accepted, and invalid tokens change nothing', async 
   ]
   for (const [name, token] of invalid) assert.equal(await send(await token), 400, name)
   assert.equal(await sessionCount(userId), 1)
-})
-
-test('a user cannot unlink ProfileHub to escape a notice', async () => {
-  const userId = await createUser()
-  const token = await keys.getDefaultApiKeyToken(userId)
-  const cookie = (await signIn(userId)).headers.getSetCookie().map((value) => value.split(';')[0]).join('; ')
-  await database.client.query(`UPDATE "session" SET "strongAuthAt" = now() AT TIME ZONE 'UTC' WHERE "userId" = $1`, [userId])
-  const afdianId = randomUUID()
-  await database.client.query(`INSERT INTO "account" ("id", "accountId", "providerId", "userId") VALUES ($1, $1, 'afdian', $2)`, [afdianId, userId])
-  const { rows: [{ id: profileHubId }] } = await database.client.query('SELECT "id" FROM "account" WHERE "accountId" = $1', [`sub-${userId}`])
-
-  const unlink = (accountId: string) => auth.handler(new Request('http://localhost:3000/api/auth/unlink-account', {
-    method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost:3000', cookie }, body: JSON.stringify({ accountId }),
-  }))
-  const refused = await unlink(profileHubId)
-  assert.deepEqual([refused.status, (await refused.json()).code], [403, 'PROFILEHUB_IDENTITY_REQUIRED'])
-  // The account page calls the endpoint from the server, where the same rule applies.
-  await assert.rejects(auth.api.unlinkAccount({ body: { accountId: profileHubId }, headers: new Headers({ cookie }) }), { body: { code: 'PROFILEHUB_IDENTITY_REQUIRED', message: 'ProfileHub 是统一账号，绑定后不能自行解除。如果绑错了账号，请联系管理员。' } })
-  assert.equal((await unlink(afdianId)).status, 200, 'other identities can still be unlinked')
-
-  assert.equal(await send(await notice(userId, now())), 204)
-  assert.equal(await sessionCount(userId), 0)
-  await assert.rejects(keys.authenticateApiKey(token), { code: 'account_disabled' })
 })
 
 // Keep this last: the new key stays unknown for up to 30 seconds.

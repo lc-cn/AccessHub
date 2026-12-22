@@ -14,20 +14,19 @@ test('only declared settings are copied and gaps are reported', () => {
   assert.ok(required.includes('PROFILEHUB_CLIENT_SECRET'))
   const complete = Object.fromEntries(required.map((name) => [name, 'v']))
   complete.DATABASE_URL = 'postgresql://u:p@db.example.com/app'
-  const source = { ...complete, SMTP_HOST: 'in-v3.mailjet.com', EDGE_BRIDGE_SECRET: 'e', QQSIGN_PRIVATE_URL: 'http://10.0.0.1:1', NODE_ENV: 'production' }
+  const source = { ...complete, EDGE_BRIDGE_SECRET: 'e', QQSIGN_PRIVATE_URL: 'http://10.0.0.1:1', NODE_ENV: 'production' }
   const plan = planSecrets(source)
   assert.deepEqual(plan.problems, [])
   assert.equal(plan.database, 'db.example.com/app')
   assert.deepEqual(Object.keys(plan.secrets).sort(), [...required].sort())
   assert.deepEqual(planSecrets({ ...source, DATABASE_URL: '' }).problems, ['DATABASE_URL is missing'])
-  assert.deepEqual(planSecrets({ ...source, SMTP_PORT: '' }).kept, ['SMTP_PORT'])
-  assert.deepEqual(planSecrets({ ...source, SMTP_HOST: 'smtp.resend.com' }).problems, [])
-  assert.equal(planSecrets({ ...source, SMTP_HOST: 'smtp.example.com', PRIVATE_SERVICES: 'A=http://10.0.0.1' }).problems.length, 2)
+  assert.deepEqual(planSecrets({ ...source, NEXT_PUBLIC_AFDIAN_URL: '' }).kept, ['NEXT_PUBLIC_AFDIAN_URL'])
+  assert.equal(planSecrets({ ...source, PRIVATE_SERVICES: 'A=http://10.0.0.1' }).problems.length, 1)
 })
 
 test('keeping the Worker database also keeps the keys that decrypt its data', () => {
   const source = Object.fromEntries((requiredSecrets() as string[]).map((name) => [name, 'v']))
-  const plan = planSecrets({ ...source, SMTP_HOST: 'in-v3.mailjet.com', DATABASE_URL: 'postgresql://u:p@127.0.0.1/app' }, { keepDatabase: true })
+  const plan = planSecrets({ ...source, DATABASE_URL: 'postgresql://u:p@127.0.0.1/app' }, { keepDatabase: true })
   assert.deepEqual(plan.problems, [])
   assert.deepEqual([...plan.kept].sort(), ['BETTER_AUTH_SECRET', 'DATABASE_URL', 'SERVICE_CREDENTIALS_KEY'])
   for (const name of plan.kept) assert.equal(name in plan.secrets, false)

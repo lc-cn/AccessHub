@@ -1,51 +1,24 @@
 import { afterEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { AUTH_IP_ADDRESS_HEADERS, getAccountAuthPolicy, SENSITIVE_AUTH_RATE_LIMITS } from './account/auth-policy.ts'
-import { resetEmailConfigCache } from './email/config.ts'
+import { AUTH_IP_ADDRESS_HEADERS, AUTH_RATE_LIMIT } from './account/auth-policy.ts'
+import { getFreshSessionMaxAgeSeconds } from './account/fresh-session.ts'
 
 describe('account auth policy', () => {
   const originalEnv = { ...process.env }
 
-  afterEach(() => {
-    process.env = { ...originalEnv }
-    resetEmailConfigCache()
+  afterEach(() => { process.env = { ...originalEnv } })
+
+  it('reads how long a sign-in counts as recent, 15 minutes by default', () => {
+    delete process.env.FRESH_SESSION_MAX_AGE_MINUTES
+    assert.equal(getFreshSessionMaxAgeSeconds(), 900)
+    process.env.FRESH_SESSION_MAX_AGE_MINUTES = '30'
+    assert.equal(getFreshSessionMaxAgeSeconds(), 1800)
+    process.env.FRESH_SESSION_MAX_AGE_MINUTES = '-1'
+    assert.throws(getFreshSessionMaxAgeSeconds, /必须是大于 0 的整数/)
   })
 
-  it('disables credential auth when SMTP is absent without affecting OAuth configuration', () => {
-    for (const key of ['SMTP_HOST', 'SMTP_FROM', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_SECURE']) {
-      delete process.env[key]
-    }
-    resetEmailConfigCache()
-
-    assert.equal(getAccountAuthPolicy().emailEnabled, false)
-  })
-
-  it('enables credential auth only for a complete SMTP configuration', () => {
-    process.env.SMTP_HOST = 'smtp.example.com'
-    process.env.SMTP_FROM = 'noreply@example.com'
-    resetEmailConfigCache()
-
-    assert.equal(getAccountAuthPolicy().emailEnabled, true)
-  })
-
-  it('uses one freshness threshold for Better Auth and account helpers', () => {
-    process.env.FRESH_SESSION_MAX_AGE_MINUTES = '15'
-    assert.equal(getAccountAuthPolicy().freshSessionMaxAgeSeconds, 900)
-  })
-
-  it('rate limits each sensitive email endpoint', () => {
-    assert.deepEqual(Object.keys(SENSITIVE_AUTH_RATE_LIMITS).sort(), [
-      '/change-email',
-      '/email-otp/send-verification-otp',
-      '/email-otp/verify-email',
-      '/request-password-reset',
-      '/send-verification-email',
-      '/sign-in/email-otp',
-      '/sign-up/email',
-      '/two-factor/send-otp',
-      '/two-factor/verify-otp',
-      '/two-factor/verify-totp',
-    ])
+  it('rate limits starting a sign-in or a link', () => {
+    assert.deepEqual(Object.keys(AUTH_RATE_LIMIT.customRules).sort(), ['/link-social', '/sign-in/social'])
   })
 
   it('trusts Cloudflare client IP headers for per-client rate limiting', () => {

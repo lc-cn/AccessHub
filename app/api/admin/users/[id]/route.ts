@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { and, desc, eq, gt, gte, isNull, or, sql } from 'drizzle-orm'
 import { requireAdminActor } from '@/lib/admin-auth'
 import { withRequestDatabase } from '@/lib/db'
-import { account, apiKeys, apiServices, creditGrants, gatewayRequests, orders, passkey, planEntitlements, projects, serviceApis, session, subscriptionPlans, subscriptions, twoFactor, user } from '@/lib/db/schema'
+import { account, apiKeys, apiServices, creditGrants, gatewayRequests, orders, planEntitlements, projects, serviceApis, session, subscriptionPlans, subscriptions, user } from '@/lib/db/schema'
 
 type Context = { params: Promise<{ id: string }> }
 
@@ -13,12 +13,10 @@ export async function GET(_request: Request, context: Context) {
   const since30d = new Date(now.getTime() - 30 * 86_400_000)
   try {
     return await withRequestDatabase(async (db) => {
-      const [[profile], identities, passkeys, activeSessions, [totp], [summary], entitlements, credits, keys, subscriptionRows, orderRows, recentCalls, plans] = await Promise.all([
-        db.select({ id: user.id, name: user.name, email: user.email, emailVerified: user.emailVerified, image: user.image, role: user.role, twoFactorEnabled: user.twoFactorEnabled, suspendedAt: user.suspendedAt, createdAt: user.createdAt, updatedAt: user.updatedAt }).from(user).where(eq(user.id, userId)).limit(1),
+      const [[profile], identities, activeSessions, [summary], entitlements, credits, keys, subscriptionRows, orderRows, recentCalls, plans] = await Promise.all([
+        db.select({ id: user.id, name: user.name, email: user.email, emailVerified: user.emailVerified, image: user.image, role: user.role, suspendedAt: user.suspendedAt, createdAt: user.createdAt, updatedAt: user.updatedAt }).from(user).where(eq(user.id, userId)).limit(1),
         db.select({ id: account.id, provider: account.providerId, disabledAt: account.disabledAt, hasPassword: sql<boolean>`${account.password} is not null`.mapWith(Boolean), createdAt: account.createdAt }).from(account).where(eq(account.userId, userId)).orderBy(account.createdAt),
-        db.select({ id: passkey.id }).from(passkey).where(eq(passkey.userId, userId)),
         db.select({ id: session.id }).from(session).where(and(eq(session.userId, userId), gt(session.expiresAt, now))),
-        db.select({ verified: twoFactor.verified }).from(twoFactor).where(eq(twoFactor.userId, userId)).limit(1),
         db.select({
           requests30d: sql<number>`count(*)::int`.mapWith(Number),
           successfulRequests30d: sql<number>`count(*) filter (where ${gatewayRequests.outcome} = 'success')::int`.mapWith(Number),
@@ -40,7 +38,7 @@ export async function GET(_request: Request, context: Context) {
       const active = (startsAt: Date, expiresAt: Date | null) => startsAt <= now && (!expiresAt || expiresAt > now)
       return NextResponse.json({
         user: profile,
-        security: { identities, passkeyCount: passkeys.length, activeSessionCount: activeSessions.length, hasTotp: totp?.verified === true },
+        security: { identities, activeSessionCount: activeSessions.length },
         summary: { creditsRemaining: creditSummary[0]?.value ?? 0, requests30d: summary?.requests30d ?? 0, chargedUnits30d: summary?.chargedUnits30d ?? 0, successfulRequests30d: summary?.successfulRequests30d ?? 0, orderCount: orderSummary[0]?.value ?? 0 },
         entitlements: entitlements.map((item) => ({ ...item, active: active(item.startsAt, item.expiresAt) })),
         credits: credits.map((item) => ({ ...item, active: item.remainingCredits > 0 && (!item.expiresAt || item.expiresAt > now) })),

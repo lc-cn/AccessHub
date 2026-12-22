@@ -35,7 +35,7 @@ export function WorkspacePage({ route, resourceId }: Props) {
   useEffect(() => { document.title = `${meta.title} · AccessHub` }, [meta])
   const signOut = async () => { const destination = await signOutDestination(); clear(); window.location.assign(destination) }
   const refreshWorkspace = () => { requestWorkspaceRefresh(); void loadDashboard() }
-  const signIn = async () => { await authClient.signIn.social({ provider: 'github', callbackURL: '/redeem-codes' }) }
+  const signIn = async () => { await authClient.signIn.social({ provider: 'profilehub', callbackURL: '/redeem-codes' }) }
   const copyId = async () => { if (!user?.id) return; await navigator.clipboard?.writeText(user.id); setCopied(true); setTimeout(() => setCopied(false), 1600) }
   return <WorkspaceShell route={route} user={user} isAdmin={isAdmin} initializing={initializing} loading={loading} error={dashboardError} onRefresh={refreshWorkspace} onSignOut={() => void signOut()}>
     {initializing ? <WorkspaceSkeleton/> : <RouteContent route={route} resourceId={resourceId} dashboard={dashboard} loading={loading} copied={copied} refresh={loadDashboard} signIn={signIn} copyId={copyId} router={router}/>}

@@ -17,7 +17,8 @@ import { DataTable, Day, NameCell } from './table'
 export type UserTab = 'overview' | 'entitlements' | 'keys' | 'orders' | 'calls'
 const parent = { label: '用户', href: '/admin/users' }
 const sources: Record<string, string> = { admin: '管理员补发', subscription: '订阅', redeem: '兑换码', default: '默认计划' }
-const signIns: Record<string, string> = { credential: '邮箱密码', github: 'GitHub', profilehub: 'ProfileHub' }
+/** GitHub 和邮箱密码只是以前的记录，已不能用来登录。 */
+const signIns: Record<string, string> = { credential: '邮箱密码（已停用）', github: 'GitHub（已停用）', profilehub: 'ProfileHub', afdian: '爱发电' }
 
 export function UserDetail({ id, tab }: { id: string; tab: UserTab }) {
   const url = `/api/admin/users/${encodeURIComponent(id)}`
@@ -47,9 +48,7 @@ export function UserDetail({ id, tab }: { id: string; tab: UserTab }) {
         ['用户 ID', <CopyText key="id" value={user.id} label="用户 ID"/>],
         ['注册时间', formatDay(user.createdAt)],
         ['邮箱', user.emailVerified ? '已验证' : '未验证'],
-        ['登录方式', data.security.identities.length ? <span key="sign-ins" className="flex flex-col items-end gap-1">{data.security.identities.map((item) => <span key={item.id} className="inline-flex flex-wrap items-center justify-end gap-1.5">{signIns[item.provider] ?? item.provider}{item.disabledAt && <Badge tone="danger">已在 ProfileHub 停用</Badge>}</span>)}</span> : '无'],
-        ['Passkey', `${data.security.passkeyCount} 个`],
-        ['两步验证', data.security.hasTotp || user.twoFactorEnabled ? '已启用' : '未启用'],
+        ['关联账号', data.security.identities.length ? <span key="sign-ins" className="flex flex-col items-end gap-1">{data.security.identities.map((item) => <span key={item.id} className="inline-flex flex-wrap items-center justify-end gap-1.5">{signIns[item.provider] ?? item.provider}{item.disabledAt && <Badge tone="danger">已在 ProfileHub 停用</Badge>}</span>)}</span> : '无'],
         ['登录中的设备', `${data.security.activeSessionCount} 个`],
       ]}/></Card>
     </>}>

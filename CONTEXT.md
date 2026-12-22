@@ -73,11 +73,11 @@ _Avoid_: 订单、访问用量
 _Avoid_: 管理后台、Dashboard
 
 **主邮箱（Primary Email）**：
-用户已验证或等待验证的主要联系地址，也是邮箱密码登录身份使用的地址。
+用户首次通过 ProfileHub 登录时取得的联系地址。
 _Avoid_: OAuth Provider、登录账号
 
 **登录身份（Login Identity）**：
-附着于同一用户、可用于证明其身份的登录方式，例如 GitHub、爱发电或邮箱密码。
+附着于同一用户的外部身份。ProfileHub 是唯一的登录方式；爱发电只用来识别订单。以前的 GitHub 和邮箱密码记录仍保留，但不能登录。
 _Avoid_: 用户、主邮箱
 
 **Credits 流水（Credit Transaction）**：
