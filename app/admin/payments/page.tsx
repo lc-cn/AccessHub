@@ -1,2 +1,5 @@
-import { WorkspacePage } from '@/components/access-hub/workspace-page'
-export default function Page() { return <WorkspacePage route="payments"/> }
+import { redirect } from 'next/navigation'
+
+export default function Page() {
+  redirect('/admin/orders?tab=payments')
+}

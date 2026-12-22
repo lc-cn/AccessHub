@@ -1,2 +1,5 @@
-import { WorkspacePage } from '@/components/access-hub/workspace-page'
-export default function Page() { return <WorkspacePage route="projects"/> }
+import { ProjectsPage } from '@/components/admin/projects'
+
+export default function Page() {
+  return <ProjectsPage/>
+}

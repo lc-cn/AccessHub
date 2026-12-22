@@ -3,9 +3,10 @@
 import { RefreshCw } from 'lucide-react'
 import { AppFrame } from '@/components/shell/app-frame'
 import { PageHeading } from '@/components/shell/page-heading'
+import { WorkspaceSwitch } from '@/components/shell/workspace-switch'
 import type { DashboardData } from './types'
 import type { WorkspaceRoute } from './workspace-navigation'
-import { activeWorkspaceItem, visibleWorkspaceGroups, workspaceRouteMeta } from './workspace-navigation'
+import { activeWorkspaceItem, workspaceNavGroups, workspaceRouteMeta } from './workspace-navigation'
 
 type Props = {
   route: WorkspaceRoute
@@ -22,11 +23,12 @@ type Props = {
 export function WorkspaceShell({ route, user, isAdmin, initializing, loading, error, onRefresh, onSignOut, children }: Props) {
   const meta = workspaceRouteMeta[route]
   const activeItem = activeWorkspaceItem(route)
-  const groups = visibleWorkspaceGroups(isAdmin).map((group) => ({ label: group.label, items: group.items.map((item) => ({ ...item, current: item.active.includes(route) })) }))
+  const groups = workspaceNavGroups.map((group) => ({ label: group.label, items: group.items.map((item) => ({ ...item, current: item.active.includes(route) })) }))
 
   return <AppFrame
-    homeHref={isAdmin ? '/admin' : '/dashboard'}
-    caption="API 权限控制台"
+    homeHref="/dashboard"
+    caption="个人空间"
+    navTop={isAdmin ? <WorkspaceSwitch current="personal"/> : undefined}
     groups={groups}
     loadingNav={initializing}
     user={user}

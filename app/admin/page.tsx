@@ -1,5 +1,5 @@
-import { WorkspacePage } from '@/components/access-hub/workspace-page'
+import { OverviewPage } from '@/components/admin/overview'
 
 export default function Page() {
-  return <WorkspacePage route="admin-overview"/>
+  return <OverviewPage/>
 }

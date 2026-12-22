@@ -115,7 +115,7 @@ The main `accesshub` Worker is only a Queue producer. The commerce Worker is the
 
 Queue and Workflow delivery are at-least-once. Database uniqueness constraints and deterministic Workflow IDs make order creation idempotent. A private-message timeout is recorded as `unknown` and is not blindly retried.
 
-The Commerce Worker also consumes `accesshub-commerce-events-dlq` and persists each dead letter before acknowledging it. Administrators inspect and replay validated messages at `/admin/operations`; malformed payloads remain visible but are not replayable.
+The Commerce Worker also consumes `accesshub-commerce-events-dlq` and persists each dead letter before acknowledging it. Administrators inspect and replay validated messages at `/admin/logs?tab=tasks`; malformed payloads remain visible but are not replayable.
 
 ## 5. Declare private upstream Workers
 

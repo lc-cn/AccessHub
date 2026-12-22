@@ -1,5 +1,5 @@
-import { WorkspacePage } from '@/components/access-hub/workspace-page'
+import { UsagePage } from '@/components/admin/usage'
 
-export default function UsagePage() {
-  return <WorkspacePage route="usage"/>
+export default function Page() {
+  return <UsagePage/>
 }

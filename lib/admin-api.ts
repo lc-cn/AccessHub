@@ -1,11 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
-import { and, asc, desc, eq, inArray, isNull, not, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNull, lte, not, or, sql } from 'drizzle-orm'
 import { requireAdminActor } from '@/lib/admin-auth'
+import { countEffectivePlanSubscribers } from '@/lib/plan-subscriber-counts'
 import { recordActivity } from '@/lib/activity-log'
 import { parseBenefitInput, parsePlanBonuses, parseSubscriptionPlanPolicyInput, type PlanBonusInput } from '@/lib/admin-entitlements'
 import { db, withRequestDatabase } from '@/lib/db'
-import { activityLogs, apiServices, orders, payments, permissions as permissionDefinitions, planBonuses, planPermissionGrants, projects, providerEvents, providerOfferMappings, redeemCodes, serviceApis, skus, subscriptionPlans, subscriptions, user } from '@/lib/db/schema'
+import { apiServices, permissions as permissionDefinitions, planBonuses, planEntitlements, planPermissionGrants, projects, providerOfferMappings, redeemCodes, serviceApis, skus, subscriptionPlans, user } from '@/lib/db/schema'
 import { legacyDurationDays, parsePositiveInteger } from '@/lib/entitlements'
 import { openServiceAuth, parseServiceApiInput, parseServiceAuthInput, parseServiceAuthUpdate, parseServiceInput, presentServiceAuth, sealServiceAuth, type ServiceAuthType } from '@/lib/api-services'
 import { subscriptionStatuses, type SubscriptionStatus } from '@/lib/subscription-state'
@@ -57,17 +58,11 @@ export async function GET(request: Request) {
   return withRequestDatabase(async (db) => {
     const section = new URL(request.url).searchParams.get('section') || 'all'
     const wants = (...names: string[]) => section === 'all' || names.includes(section)
-    const [planRows, bonusRows, projectRows, codes, mappings, orderRows, skuRows, users, logs] = await Promise.all([
+    const now = new Date()
+    const [planRows, bonusRows, projectRows, mappings, skuRows, entitlementRows, [userCount]] = await Promise.all([
       db.select().from(subscriptionPlans).orderBy(asc(subscriptionPlans.rank), asc(subscriptionPlans.createdAt)),
       db.select({ planId: planBonuses.planId, withPlanId: planBonuses.withPlanId, percent: planBonuses.percent }).from(planBonuses),
       db.select({ id: projects.id, code: projects.code, name: projects.name }).from(projects).orderBy(asc(projects.name)),
-      wants('codes') ? db.select({
-        id: redeemCodes.id, code: redeemCodes.code, kind: redeemCodes.kind,
-        planId: redeemCodes.planId, planName: subscriptionPlans.name, credits: redeemCodes.credits,
-        durationDays: redeemCodes.durationDays, durationValue: redeemCodes.durationValue,
-        durationUnit: redeemCodes.durationUnit, expiresAt: redeemCodes.expiresAt,
-        redeemedAt: redeemCodes.redeemedAt, createdAt: redeemCodes.createdAt,
-      }).from(redeemCodes).leftJoin(subscriptionPlans, eq(subscriptionPlans.id, redeemCodes.planId)).orderBy(desc(redeemCodes.createdAt)).limit(200) : Promise.resolve([]),
       wants('afdian') ? db.select({
         id: providerOfferMappings.id, externalOfferType: providerOfferMappings.externalOfferType, externalOfferId: providerOfferMappings.externalOfferId, name: providerOfferMappings.externalName,
         skuId: providerOfferMappings.skuId, skuCode: skus.code, skuName: skus.name,
@@ -76,69 +71,31 @@ export async function GET(request: Request) {
         codesPerItem: providerOfferMappings.unitsPerItem, enabled: providerOfferMappings.enabled,
         updatedAt: providerOfferMappings.updatedAt,
       }).from(providerOfferMappings).innerJoin(skus, eq(skus.id, providerOfferMappings.skuId)).leftJoin(subscriptionPlans, eq(subscriptionPlans.id, skus.planId)).where(eq(providerOfferMappings.providerId, 'psp-afdian')).orderBy(desc(providerOfferMappings.updatedAt)) : Promise.resolve([]),
-      wants('orders', 'afdian-orders') ? db.select({
-        id: orders.id, providerId: orders.providerId, externalOrderId: orders.externalOrderId,
-        externalCustomerId: orders.externalCustomerId, externalOfferId: orders.externalOfferId,
-        externalOfferTitle: orders.externalOfferTitle, userId: orders.userId, skuId: orders.skuId,
-        skuCode: skus.code, skuName: skus.name, status: orders.status, termMonths: orders.termMonths, amount: orders.amount, currency: orders.currency,
-        deliveryStatus: orders.deliveryStatus, deliveryAttempts: orders.deliveryAttempts,
-        deliveryAttemptedAt: orders.deliveryAttemptedAt, deliveredAt: orders.deliveredAt,
-        deliveryLastError: orders.deliveryLastError, createdAt: orders.createdAt,
-      }).from(orders).leftJoin(skus, eq(skus.id, orders.skuId)).orderBy(desc(orders.createdAt)).limit(200) : Promise.resolve([]),
-      wants('skus', 'afdian', 'codes') ? db.select({
+      wants('skus', 'afdian', 'plans') ? db.select({
         id: skus.id, code: skus.code, name: skus.name, description: skus.description, kind: skus.kind,
         planId: skus.planId, planName: subscriptionPlans.name, credits: skus.credits,
         projectId: skus.projectId, projectName: projects.name, externalProduct: skus.externalProduct,
         durationValue: skus.durationValue, durationUnit: skus.durationUnit, active: skus.active,
         createdAt: skus.createdAt, updatedAt: skus.updatedAt,
       }).from(skus).leftJoin(subscriptionPlans, eq(subscriptionPlans.id, skus.planId)).leftJoin(projects, eq(projects.id, skus.projectId)).orderBy(desc(skus.updatedAt)) : Promise.resolve([]),
-      wants('users') ? db.select({ id: user.id, name: user.name, email: user.email, image: user.image, role: user.role, createdAt: user.createdAt }).from(user).orderBy(desc(user.createdAt)).limit(500) : Promise.resolve([]),
-      wants('logs') ? db.select().from(activityLogs).orderBy(desc(activityLogs.createdAt)).limit(500) : Promise.resolve([]),
+      wants('plans') ? db.select({ userId: planEntitlements.userId, planId: planEntitlements.planId }).from(planEntitlements).where(and(lte(planEntitlements.startsAt, now), or(isNull(planEntitlements.expiresAt), gt(planEntitlements.expiresAt, now)))) : Promise.resolve([]),
+      wants('plans') ? db.select({ count: sql<number>`count(*)::int`.mapWith(Number) }).from(user) : Promise.resolve([]),
     ])
+    const subscriberCounts = countEffectivePlanSubscribers({ plans: planRows, totalUsers: userCount?.count ?? 0, entitlements: entitlementRows })
     const plans = planRows.map((plan) => ({
       ...plan,
+      subscriberCount: subscriberCounts.get(plan.id) ?? 0,
       projectName: projectRows.find((project) => project.id === plan.projectId)?.name ?? null,
       bonuses: bonusRows.filter((bonus) => bonus.planId === plan.id).map(({ withPlanId, percent }) => ({ withPlanId, percent })),
     }))
-    const orderCodes = orderRows.length ? await db.select({
-      id: redeemCodes.id, code: redeemCodes.code, orderId: redeemCodes.orderId, kind: redeemCodes.kind,
-      planId: redeemCodes.planId, planName: subscriptionPlans.name, credits: redeemCodes.credits,
-      durationValue: redeemCodes.durationValue, durationUnit: redeemCodes.durationUnit,
-      redeemedAt: redeemCodes.redeemedAt, redeemedBy: redeemCodes.redeemedBy,
-    }).from(redeemCodes).leftJoin(subscriptionPlans, eq(subscriptionPlans.id, redeemCodes.planId)).where(inArray(redeemCodes.orderId, orderRows.map((order) => order.id))) : []
-    const [subscriptionRows, paymentRows, eventRows] = await Promise.all([
-      wants('subscriptions') ? db.select({ id: subscriptions.id, userId: subscriptions.userId, userName: user.name, planId: subscriptions.planId, planName: subscriptionPlans.name, skuId: subscriptions.skuId, skuCode: skus.code, providerId: subscriptions.providerId, status: subscriptions.status, currentPeriodStart: subscriptions.currentPeriodStart, currentPeriodEnd: subscriptions.currentPeriodEnd, cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd, createdAt: subscriptions.createdAt, updatedAt: subscriptions.updatedAt }).from(subscriptions).innerJoin(subscriptionPlans, eq(subscriptionPlans.id, subscriptions.planId)).leftJoin(skus, eq(skus.id, subscriptions.skuId)).leftJoin(user, eq(user.id, subscriptions.userId)).orderBy(desc(subscriptions.updatedAt)).limit(500) : Promise.resolve([]),
-      wants('payments') ? db.select({ id: payments.id, orderId: payments.orderId, providerId: payments.providerId, externalPaymentId: payments.externalPaymentId, status: payments.status, amount: payments.amount, currency: payments.currency, paidAt: payments.paidAt, createdAt: payments.createdAt }).from(payments).orderBy(desc(payments.createdAt)).limit(500) : Promise.resolve([]),
-      wants('logs', 'afdian-events', 'orders', 'afdian-orders') ? db.select({
-        id: providerEvents.id,
-        providerId: providerEvents.providerId,
-        externalEventId: providerEvents.externalEventId,
-        type: providerEvents.type,
-        status: providerEvents.status,
-        error: providerEvents.error,
-        attemptCount: providerEvents.attemptCount,
-        queuedAt: providerEvents.queuedAt,
-        processingStartedAt: providerEvents.processingStartedAt,
-        nextAttemptAt: providerEvents.nextAttemptAt,
-        workflowInstanceId: providerEvents.workflowInstanceId,
-        processedAt: providerEvents.processedAt,
-        createdAt: providerEvents.createdAt,
-        updatedAt: providerEvents.updatedAt,
-      }).from(providerEvents).where(section === 'afdian-events' ? eq(providerEvents.providerId, 'psp-afdian') : undefined).orderBy(desc(providerEvents.createdAt)).limit(500) : Promise.resolve([]),
-    ])
     const [serviceRows, serviceApiRows, permissionRows, permissionGrantRows] = await Promise.all([
-      wants('services', 'permissions') ? db.select({ id: apiServices.id, projectId: apiServices.projectId, code: apiServices.code, name: apiServices.name, description: apiServices.description, introduce: apiServices.introduce, transport: apiServices.transport, bindingName: apiServices.bindingName, baseUrl: apiServices.baseUrl, authType: apiServices.authType, authConfigEncrypted: apiServices.authConfigEncrypted, requiredPermissionId: apiServices.requiredPermissionId, requiredPermissionCode: permissionDefinitions.code, requiredPermissionName: permissionDefinitions.name, enabled: apiServices.enabled, createdAt: apiServices.createdAt, updatedAt: apiServices.updatedAt }).from(apiServices).leftJoin(permissionDefinitions, eq(permissionDefinitions.id, apiServices.requiredPermissionId)).orderBy(desc(apiServices.updatedAt)) : Promise.resolve([]),
+      wants('services', 'permissions', 'plans') ? db.select({ id: apiServices.id, projectId: apiServices.projectId, code: apiServices.code, name: apiServices.name, description: apiServices.description, introduce: apiServices.introduce, transport: apiServices.transport, bindingName: apiServices.bindingName, baseUrl: apiServices.baseUrl, authType: apiServices.authType, authConfigEncrypted: apiServices.authConfigEncrypted, requiredPermissionId: apiServices.requiredPermissionId, requiredPermissionCode: permissionDefinitions.code, requiredPermissionName: permissionDefinitions.name, enabled: apiServices.enabled, createdAt: apiServices.createdAt, updatedAt: apiServices.updatedAt }).from(apiServices).leftJoin(permissionDefinitions, eq(permissionDefinitions.id, apiServices.requiredPermissionId)).orderBy(desc(apiServices.updatedAt)) : Promise.resolve([]),
       wants('services') ? db.select().from(serviceApis).orderBy(asc(serviceApis.serviceId), asc(serviceApis.createdAt)) : Promise.resolve([]),
-      wants('services', 'permissions') ? db.select().from(permissionDefinitions).orderBy(asc(permissionDefinitions.name), asc(permissionDefinitions.code)) : Promise.resolve([]),
-      wants('services', 'permissions') ? db.select({ permissionId: planPermissionGrants.permissionId, planId: planPermissionGrants.planId }).from(planPermissionGrants) : Promise.resolve([]),
+      wants('services', 'permissions', 'plans') ? db.select().from(permissionDefinitions).orderBy(asc(permissionDefinitions.name), asc(permissionDefinitions.code)) : Promise.resolve([]),
+      wants('services', 'permissions', 'plans') ? db.select({ permissionId: planPermissionGrants.permissionId, planId: planPermissionGrants.planId }).from(planPermissionGrants) : Promise.resolve([]),
     ])
     const permissionCatalog = permissionRows.map((permission) => ({ ...permission, planIds: permissionGrantRows.filter((grant) => grant.permissionId === permission.id).map((grant) => grant.planId), serviceCount: serviceRows.filter((service) => service.requiredPermissionId === permission.id).length }))
-    const fulfilledOrders = orderRows.filter((order) => section !== 'afdian-orders' || order.providerId === 'psp-afdian').map((order) => ({
-      ...order,
-      codes: orderCodes.filter((code) => code.orderId === order.id),
-      providerEvent: eventRows.find((event) => event.providerId === order.providerId && event.externalEventId === order.externalOrderId) ?? null,
-    }))
-    return NextResponse.json({ plans, projects: projectRows, codes, afdianMappings: mappings, orders: fulfilledOrders, skus: skuRows, users, logs, subscriptions: subscriptionRows, payments: paymentRows, providerEvents: eventRows, services: serviceRows.map((service) => ({ ...serializeApiService(service), apis: serviceApiRows.filter((api) => api.serviceId === service.id) })), permissions: permissionCatalog, workerBindings: wants('services') ? listServiceBindings() : [], afadianWebhookConfigured: Boolean(process.env.AFDIAN_WEBHOOK_SECRET), afadianMessengerConfigured: Boolean(process.env.AFDIAN_USER_ID && process.env.AFDIAN_ADMIN_TOKEN) })
+    return NextResponse.json({ plans, projects: projectRows, afdianMappings: mappings, skus: skuRows, services: serviceRows.map((service) => ({ ...serializeApiService(service), apis: serviceApiRows.filter((api) => api.serviceId === service.id) })), permissions: permissionCatalog, workerBindings: wants('services') ? listServiceBindings() : [], afadianWebhookConfigured: Boolean(process.env.AFDIAN_WEBHOOK_SECRET), afadianMessengerConfigured: Boolean(process.env.AFDIAN_USER_ID && process.env.AFDIAN_ADMIN_TOKEN) })
   })
 }
 
@@ -150,7 +107,7 @@ export async function POST(request: Request) {
     const parsed = parsePermissionInput(body)
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
     const [sameCode] = await db.select({ id: permissionDefinitions.id }).from(permissionDefinitions).where(eq(permissionDefinitions.code, parsed.value.code)).limit(1)
-    if (sameCode) return NextResponse.json({ error: '权限编码已存在' }, { status: 409 })
+    if (sameCode) return NextResponse.json({ error: 'API 权益编码已存在' }, { status: 409 })
     if (parsed.value.planIds.length) {
       const assignedPlans = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(inArray(subscriptionPlans.id, parsed.value.planIds))
       if (assignedPlans.length !== parsed.value.planIds.length) return NextResponse.json({ error: '包含不存在的订阅计划' }, { status: 400 })
@@ -237,7 +194,7 @@ export async function POST(request: Request) {
     if (parsed.value.transport === 'worker_binding' && !hasWorkerServiceBinding(parsed.value.bindingName)) return NextResponse.json({ error: '请选择当前部署中已配置的内网服务' }, { status: 400 })
     if (parsed.value.requiredPermissionId) {
       const [permission] = await db.select({ id: permissionDefinitions.id }).from(permissionDefinitions).where(eq(permissionDefinitions.id, parsed.value.requiredPermissionId)).limit(1)
-      if (!permission) return NextResponse.json({ error: '所选权限不存在' }, { status: 400 })
+      if (!permission) return NextResponse.json({ error: '所选 API 权益不存在' }, { status: 400 })
     }
     if (parsed.value.projectId && !await projectExists(parsed.value.projectId)) return NextResponse.json({ error: '项目不存在' }, { status: 400 })
     const auth = parseServiceAuthInput(parsed.value.authType, body)
@@ -275,11 +232,11 @@ export async function PATCH(request: Request) {
   if (body.type === 'permission') {
     const permissionId = String(body.permissionId || '')
     const parsed = parsePermissionInput(body)
-    if (!permissionId || !parsed.ok) return NextResponse.json({ error: parsed.ok ? '权限不能为空' : parsed.error }, { status: 400 })
+    if (!permissionId || !parsed.ok) return NextResponse.json({ error: parsed.ok ? 'API 权益不能为空' : parsed.error }, { status: 400 })
     const [existing] = await db.select({ id: permissionDefinitions.id }).from(permissionDefinitions).where(eq(permissionDefinitions.id, permissionId)).limit(1)
-    if (!existing) return NextResponse.json({ error: '权限不存在' }, { status: 404 })
+    if (!existing) return NextResponse.json({ error: 'API 权益不存在' }, { status: 404 })
     const [sameCode] = await db.select({ id: permissionDefinitions.id }).from(permissionDefinitions).where(and(eq(permissionDefinitions.code, parsed.value.code), not(eq(permissionDefinitions.id, permissionId)))).limit(1)
-    if (sameCode) return NextResponse.json({ error: '权限编码已存在' }, { status: 409 })
+    if (sameCode) return NextResponse.json({ error: 'API 权益编码已存在' }, { status: 409 })
     if (parsed.value.planIds.length) {
       const assignedPlans = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(inArray(subscriptionPlans.id, parsed.value.planIds))
       if (assignedPlans.length !== parsed.value.planIds.length) return NextResponse.json({ error: '包含不存在的订阅计划' }, { status: 400 })
@@ -328,7 +285,7 @@ export async function PATCH(request: Request) {
     if (parsed.value.transport === 'worker_binding' && !hasWorkerServiceBinding(parsed.value.bindingName)) return NextResponse.json({ error: '请选择当前部署中已配置的内网服务' }, { status: 400 })
     if (parsed.value.requiredPermissionId) {
       const [permission] = await db.select({ id: permissionDefinitions.id }).from(permissionDefinitions).where(eq(permissionDefinitions.id, parsed.value.requiredPermissionId)).limit(1)
-      if (!permission) return NextResponse.json({ error: '所选权限不存在' }, { status: 400 })
+      if (!permission) return NextResponse.json({ error: '所选 API 权益不存在' }, { status: 400 })
     }
     if (parsed.value.projectId && !await projectExists(parsed.value.projectId)) return NextResponse.json({ error: '项目不存在' }, { status: 400 })
     const [existing] = await db.select().from(apiServices).where(eq(apiServices.id, serviceId)).limit(1)

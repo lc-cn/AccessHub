@@ -52,9 +52,9 @@ export async function GET() {
       operations.totalAttention = operations.unknownDeliveries + operations.failedProviderEvents + operations.pendingDeadLetters + operations.failedOutbox
       const attention = [
         ...unknownDeliveries.map((item) => ({ kind: 'delivery_unknown' as const, id: item.id, title: '订单私信结果未知', detail: `${item.title || item.externalOrderId || item.id}${item.error ? ` · ${item.error}` : ''}`, occurredAt: item.createdAt.toISOString(), href: `/admin/orders/${item.id}` })),
-        ...failedEvents.map((item) => ({ kind: 'provider_event_failed' as const, id: item.id, title: '支付服务商事件失败', detail: `${item.type} · ${item.externalEventId}${item.error ? ` · ${item.error}` : ''}`, occurredAt: item.createdAt.toISOString(), href: item.providerId === 'psp-afdian' ? '/admin/afdian/events' : '/admin/operations' })),
-        ...deadLetters.map((item) => ({ kind: 'dead_letter' as const, id: item.id, title: '队列消息进入死信', detail: `${item.queueName} · ${item.messageId}${item.error ? ` · ${item.error}` : ''}`, occurredAt: item.createdAt.toISOString(), href: '/admin/operations' })),
-        ...failedOutbox.map((item) => ({ kind: 'outbox_failed' as const, id: item.id, title: '事务消息发布失败', detail: `${item.eventType} → ${item.destination}${item.error ? ` · ${item.error}` : ''}`, occurredAt: item.createdAt.toISOString(), href: '/admin/operations' })),
+        ...failedEvents.map((item) => ({ kind: 'provider_event_failed' as const, id: item.id, title: '支付服务商事件失败', detail: `${item.type} · ${item.externalEventId}${item.error ? ` · ${item.error}` : ''}`, occurredAt: item.createdAt.toISOString(), href: item.providerId === 'psp-afdian' ? '/admin/orders?tab=events&status=failed' : '/admin/logs?tab=tasks' })),
+        ...deadLetters.map((item) => ({ kind: 'dead_letter' as const, id: item.id, title: '队列消息进入死信', detail: `${item.queueName} · ${item.messageId}${item.error ? ` · ${item.error}` : ''}`, occurredAt: item.createdAt.toISOString(), href: '/admin/logs?tab=tasks' })),
+        ...failedOutbox.map((item) => ({ kind: 'outbox_failed' as const, id: item.id, title: '事务消息发布失败', detail: `${item.eventType} → ${item.destination}${item.error ? ` · ${item.error}` : ''}`, occurredAt: item.createdAt.toISOString(), href: '/admin/logs?tab=tasks' })),
       ].sort((left, right) => Date.parse(right.occurredAt) - Date.parse(left.occurredAt)).slice(0, 8)
 
       return NextResponse.json({

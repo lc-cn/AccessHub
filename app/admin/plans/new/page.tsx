@@ -1,2 +1,5 @@
-import { WorkspacePage } from '@/components/access-hub/workspace-page'
-export default function Page() { return <WorkspacePage route="plans-new"/> }
+import { NewPlan } from '@/components/admin/plan-detail'
+
+export default function Page() {
+  return <NewPlan/>
+}

@@ -1,2 +1,5 @@
-import { WorkspacePage } from '@/components/access-hub/workspace-page'
-export default function Page() { return <WorkspacePage route="afdian-new"/> }
+import { redirect } from 'next/navigation'
+
+export default function Page() {
+  redirect('/admin/skus?tab=mappings')
+}
