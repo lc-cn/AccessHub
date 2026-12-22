@@ -2,9 +2,11 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { Copy, Download, ExternalLink, Plus } from 'lucide-react'
+import { Dialog } from '@base-ui/react/dialog'
+import { Copy, Download, ExternalLink, Link2, Plus, X } from 'lucide-react'
 import type { AfdianMapping, Sku } from '@/components/access-hub/types'
 import { Field } from '@/components/access-hub/ui'
+import { redeemLink } from '@/lib/redeem-code'
 import type { Catalog } from './catalog'
 import { FormDialog } from './dialogs'
 import { benefitText, formatDuration, formatNumber, skuKinds } from './format'
@@ -82,23 +84,43 @@ export function CodeList({ list, skuId }: { list: ListState; skuId?: string }) {
   </>
 }
 
-/** 生成一批兑换码。生成后在同一个弹窗外给出复制和下载。 */
+/** 生成一批兑换码，随后显示结果，可以复制兑换码或兑换链接。 */
 export function IssueCodes({ skus, skuId, onIssued }: { skus: Sku[]; skuId?: string; onIssued: () => void }) {
   const active = skus.filter((sku) => sku.active)
-  const [form, setForm] = useState({ skuId: '', count: '10' })
+  const [form, setForm] = useState({ skuId: '', count: '1' })
   const [issued, setIssued] = useState<string[]>([])
-  const { copied, copy } = useCopied()
   const issue = async () => {
     const { codes } = await sendJson<{ codes: string[] }>('/api/admin/redeem-codes', 'POST', form)
     setIssued(codes); onIssued()
   }
   return <>
-    <FormDialog title="生成兑换码" description="内容和有效期由商品决定。生成后不能修改。" submitLabel="生成兑换码" pendingLabel="正在生成…" disabled={!form.skuId} onOpen={() => { setIssued([]); setForm({ skuId: skuId ?? active[0]?.id ?? '', count: '10' }) }} onSubmit={issue} trigger={<button type="button" disabled={skuId ? !active.some((sku) => sku.id === skuId) : !active.length} className="btn btn-primary"><Plus size={16} aria-hidden/>生成兑换码</button>}>
+    <FormDialog title="生成兑换码" description="内容和有效期由商品决定。生成后不能修改。" submitLabel="生成兑换码" pendingLabel="正在生成…" disabled={!form.skuId} onOpen={() => { setIssued([]); setForm({ skuId: skuId ?? active[0]?.id ?? '', count: '1' }) }} onSubmit={issue} trigger={<button type="button" disabled={skuId ? !active.some((sku) => sku.id === skuId) : !active.length} className="btn btn-primary"><Plus size={16} aria-hidden/>生成兑换码</button>}>
       <Field label="商品"><select required disabled={Boolean(skuId)} value={form.skuId} onChange={(event) => setForm({ ...form, skuId: event.target.value })} className="access-input">{active.map((sku) => <option key={sku.id} value={sku.id}>{sku.name}（{sku.code}）</option>)}</select></Field>
       <Field label="数量" hint="一次最多 1000 个"><input type="number" min="1" max="1000" required value={form.count} onChange={(event) => setForm({ ...form, count: event.target.value })} className="access-input tabular-nums"/></Field>
     </FormDialog>
-    {issued.length > 0 && <div role="status" className="glass glass-strong fixed! inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-20 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-2xl px-4 py-2.5 lg:left-[18.5rem]"><p className="mr-auto text-sm font-medium">已生成 {formatNumber(issued.length)} 个兑换码</p><button type="button" onClick={() => void copy(issued.join('\n'))} className="btn btn-secondary px-3"><Copy size={15} aria-hidden/>{copied ? '已复制' : '复制全部'}</button><button type="button" onClick={() => download(issued)} className="btn btn-secondary px-3"><Download size={15} aria-hidden/>下载</button><button type="button" onClick={() => setIssued([])} className="btn btn-ghost px-3">关闭</button></div>}
+    <IssuedCodes codes={issued} external={skus.some((sku) => sku.id === form.skuId && sku.kind === 'external')} onClose={() => setIssued([])}/>
   </>
+}
+
+function IssuedCodes({ codes, external, onClose }: { codes: string[]; external: boolean; onClose: () => void }) {
+  const { copied, copy } = useCopied()
+  const links = codes.map((code) => redeemLink(window.location.origin, code))
+  return <Dialog.Root open={codes.length > 0} onOpenChange={(open) => { if (!open) onClose() }}>
+    <Dialog.Portal>
+      <Dialog.Backdrop className="fixed inset-0 z-40 bg-overlay transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0"/>
+      <Dialog.Popup className="glass glass-strong fixed! inset-x-3 bottom-3 z-50 flex max-h-[calc(100dvh-1.5rem)] flex-col rounded-3xl p-6 transition-opacity duration-200 outline-none data-ending-style:opacity-0 data-starting-style:opacity-0 sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-[32rem] sm:-translate-x-1/2 sm:-translate-y-1/2">
+        <div className="flex items-start justify-between gap-4"><div className="min-w-0"><Dialog.Title className="text-base font-semibold">已生成 {formatNumber(codes.length)} 个兑换码</Dialog.Title><Dialog.Description className="mt-1 text-sm text-muted-foreground">把兑换链接发给用户。用户打开链接、登录并确认内容后完成兑换。{external && '请提醒用户，用在项目里登录的同一个 ProfileHub 账号兑换。'}</Dialog.Description></div><Dialog.Close aria-label="关闭" className="btn btn-ghost btn-icon -mr-3 -mt-2 shrink-0"><X size={17} aria-hidden/></Dialog.Close></div>
+        <ul className="mt-4 min-h-0 divide-y divide-border overflow-y-auto rounded-xl border border-border bg-card px-4">{codes.slice(0, 20).map((code) => <li key={code} className="py-2.5 text-sm"><CopyText value={code} label={`兑换码 ${code}`}/></li>)}</ul>
+        {codes.length > 20 && <p className="mt-2 text-xs text-muted-foreground">这里显示前 20 个。复制和下载包含全部。</p>}
+        {codes.length === 1 && <a href={links[0]} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-8 items-center gap-1 self-start rounded text-sm text-primary underline-offset-4 hover:underline pointer-coarse:min-h-11">打开兑换页面，自己试一次<ExternalLink size={13} aria-hidden/></a>}
+        <div className="mt-5 grid gap-2 sm:flex sm:flex-wrap sm:justify-end">
+          <button type="button" onClick={() => download(codes)} className="btn btn-ghost"><Download size={15} aria-hidden/>下载</button>
+          <button type="button" onClick={() => void copy(codes.join('\n'))} className="btn btn-secondary"><Copy size={15} aria-hidden/>{copied === codes.join('\n') && copied ? '已复制' : '复制兑换码'}</button>
+          <button type="button" onClick={() => void copy(links.join('\n'))} className="btn btn-primary max-sm:order-first"><Link2 size={15} aria-hidden/>{copied === links.join('\n') && copied ? '已复制' : '复制兑换链接'}</button>
+        </div>
+      </Dialog.Popup>
+    </Dialog.Portal>
+  </Dialog.Root>
 }
 
 export const mappingName = (item: AfdianMapping) => item.name || `爱发电${item.externalOfferType === 'sku' ? '型号' : '方案'} ${item.externalOfferId.slice(0, 8)}`

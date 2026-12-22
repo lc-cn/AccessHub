@@ -16,9 +16,19 @@ export const messageOf = (error: unknown, fallback = '操作没有完成，请�
 export const sendJson = <T = unknown>(url: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: unknown) =>
   requestJson<T>(url, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
 
+const returnKey = 'accesshub:confirmed-return'
+/** True once after the admin comes back from confirming their identity: the action they wanted has not run yet. */
+export function takeConfirmedReturn() {
+  const path = sessionStorage.getItem(returnKey)
+  if (path === null) return false
+  sessionStorage.removeItem(returnKey)
+  return path === window.location.pathname
+}
+
 /** Sends the admin to confirm their identity when the server asks for it. True when the page is being left. */
 export function reauthenticateFor(error: unknown) {
   if (!messageOf(error, '').includes('近期')) return false
+  sessionStorage.setItem(returnKey, window.location.pathname)
   window.location.assign(`/reauthenticate?next=${encodeURIComponent(window.location.pathname)}`)
   return true
 }
@@ -114,20 +124,20 @@ export function pageOf<T>(items: T[], list: ListState, text: (item: T) => string
 }
 
 /** Asks before unsaved changes are lost, whether the page is closed or another one is opened. */
-export function useUnsavedWarning(dirty: boolean) {
+export function useUnsavedWarning(dirty: boolean, question = '有未保存的修改，离开后会丢失。要离开吗？') {
   useEffect(() => {
     if (!dirty) return
     const close = (event: BeforeUnloadEvent) => { event.preventDefault() }
     const follow = (event: MouseEvent) => {
       const link = event.target instanceof Element ? event.target.closest('a[href]') : null
       if (!link || link.getAttribute('target') === '_blank' || event.metaKey || event.ctrlKey || event.shiftKey) return
-      if (link.getAttribute('href')?.startsWith('#') || window.confirm('有未保存的修改，离开后会丢失。要离开吗？')) return
+      if (link.getAttribute('href')?.startsWith('#') || window.confirm(question)) return
       event.preventDefault(); event.stopPropagation()
     }
     window.addEventListener('beforeunload', close)
     document.addEventListener('click', follow, true)
     return () => { window.removeEventListener('beforeunload', close); document.removeEventListener('click', follow, true) }
-  }, [dirty])
+  }, [dirty, question])
 }
 
 export type CardForm<T> = { value: T; edit: (patch: Partial<T>) => void; dirty: boolean; saving: boolean; notice: NoticeValue | null; reset: () => void; submit: () => Promise<void> }

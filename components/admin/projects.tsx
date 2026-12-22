@@ -38,11 +38,11 @@ function NewProject() {
   const [form, setForm] = useState(emptyProject)
   const create = async () => {
     const { project } = await sendJson<{ project: Project }>('/api/admin/projects', 'POST', { ...form, enabled: true })
-    open(`${projectHref(project)}/settings`)
+    open(projectHref(project))
   }
-  return <FormDialog title="新增项目" description="创建后生成凭据，再交给项目接入。" submitLabel="新增项目" pendingLabel="正在新增…" onOpen={() => setForm(emptyProject)} onSubmit={create} trigger={<button type="button" className="btn btn-primary"><Plus size={16} aria-hidden/>新增项目</button>}>
+  return <FormDialog title="新增项目" description="创建后按页面上的步骤完成接入。" submitLabel="新增项目" pendingLabel="正在新增…" onOpen={() => setForm(emptyProject)} onSubmit={create} trigger={<button type="button" className="btn btn-primary"><Plus size={16} aria-hidden/>新增项目</button>}>
     <Field label="名称" hint="用户兑换成功后会看到这个名称"><input required maxLength={80} className="access-input" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="示例应用"/></Field>
-    <Field label="编码" hint="随每个通知发给项目，用来识别来源"><input required className="access-input font-mono" value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value.toLowerCase() })} placeholder="example-app"/></Field>
-    <Field label="通知地址（可选）" hint="必须是公网 HTTPS 地址，不能带查询参数。留空时由项目自行拉取。"><input className="access-input font-mono" inputMode="url" value={form.webhookUrl} onChange={(event) => setForm({ ...form, webhookUrl: event.target.value })} placeholder="https://app.example.com/webhooks/accesshub"/></Field>
+    <Field label="编码" hint="小写字母、数字、横线或下划线。随每个通知发给项目，用来识别来源"><input required className="access-input font-mono" value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value.toLowerCase() })} placeholder="example-app"/></Field>
+    <Field label="通知地址（可选）" hint="项目接收购买通知的完整地址，在项目的接入说明里查找。可以创建后再填。"><input className="access-input font-mono" inputMode="url" value={form.webhookUrl} onChange={(event) => setForm({ ...form, webhookUrl: event.target.value })} placeholder="https://app.example.com/webhooks/accesshub"/></Field>
   </FormDialog>
 }

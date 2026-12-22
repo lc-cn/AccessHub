@@ -2,14 +2,17 @@
 
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { KeyRound, RefreshCw, ShieldCheck, X } from 'lucide-react'
-import type { Project, ProjectEvent } from '@/components/access-hub/types'
+import Link from 'next/link'
+import { Check, Copy, ExternalLink, KeyRound, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import type { Project, ProjectEvent, Sku } from '@/components/access-hub/types'
 import { Empty, Field, LoadError, Notice } from '@/components/access-hub/ui'
 import type { NoticeValue } from '@/components/access-hub/ui'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { deliveryAdvice, projectSetup } from '@/lib/project-setup'
+import type { SetupProgress, SetupStep } from '@/lib/project-setup'
 import type { Catalog } from './catalog'
 import { formatDuration, formatTime } from './format'
-import { messageOf, reauthenticateFor, sendJson, useApi, useCardForm } from './hooks'
+import { messageOf, reauthenticateFor, sendJson, useApi, useCardForm, useCopied, useUnsavedWarning } from './hooks'
 import { Card, CopyText, DangerCard, DangerRow, DetailColumns, DetailFallback, Facts, FormCard, PageHeader, RelatedList, Tabs } from './page'
 import { projectHref } from './projects'
 import { Badge, enabledStatus, purchaseDeliveries, StatusBadge } from './status'
@@ -45,20 +48,69 @@ function pushBlocker(project: Project) {
 function ProjectOverview({ project }: { project: Project }) {
   const { data, error, reload } = useApi<Catalog>('/api/admin/services')
   const products = useApi<Catalog>('/api/admin/skus')
+  const events = useApi<{ events: ProjectEvent[] }>(`/api/admin/projects/${encodeURIComponent(project.id)}/events`)
   if (error && !data) return <LoadError message={error} onRetry={() => void reload()}/>
-  const settings = `${projectHref(project)}/settings`
-  const todo = [!project.tokenPrefix && { key: 'key', label: '生成凭据', detail: '项目需要凭据才能接收购买结果。', href: settings }, !project.webhookUrl && { key: 'url', label: '填写通知地址（可选）', detail: '填写后会主动通知，不填则由项目定时拉取。', href: settings }].filter((item) => item !== false)
-  return <DetailColumns aside={<Card title="概要"><Facts items={[['接收方式', project.webhookUrl ? '主动通知' : '自行拉取'], ['凭据', project.tokenPrefix ? <code key="token">{project.tokenPrefix}</code> : '还没有生成'], ['创建时间', formatTime(project.createdAt)], ['更新时间', formatTime(project.updatedAt)]]}/></Card>}>
-    {todo.length > 0 && <Card title="接入还差这些"><RelatedList empty="" items={todo}/></Card>}
-    <Card title="由它开通的商品"><RelatedList empty={products.data ? '还没有由它开通的商品。新建商品时选择“项目商品”。' : '正在读取…'} items={(products.data?.skus ?? []).filter((sku) => sku.projectId === project.id).map((sku) => ({ key: sku.id, label: sku.name, detail: `${sku.externalProduct}，${formatDuration(sku.durationValue, sku.durationUnit)}`, href: `/admin/skus/${encodeURIComponent(sku.id)}`, aside: <Badge tone={sku.active ? 'success' : 'neutral'}>{sku.active ? '在售' : '停售'}</Badge> }))}/></Card>
+  // The steps come first on the page, so wait for them instead of pushing the rest down.
+  if ((!products.data && !products.error) || (!events.data && !events.error)) return <TableSkeleton/>
+  const own = (products.data?.skus ?? []).filter((sku) => sku.projectId === project.id)
+  const active = own.filter((sku) => sku.active)
+  const setup = products.data && events.data ? projectSetup(project, active.length, events.data.events) : null
+  const newProduct = `/admin/skus/new?project=${encodeURIComponent(project.id)}`
+  return <DetailColumns aside={<><Card title="概要"><Facts items={[['接收方式', project.webhookUrl ? '主动通知' : '自行拉取'], ['凭据', project.tokenPrefix ? <code key="token">{project.tokenPrefix}</code> : '还没有生成'], ['创建时间', formatTime(project.createdAt)], ['更新时间', formatTime(project.updatedAt)]]}/></Card><ConnectionCard project={project}/></>}>
+    {setup && !setup.complete && <SetupCard project={project} setup={setup} products={active} newProduct={newProduct}/>}
+    <Card title="由它开通的商品" action={<Link href={newProduct} className="btn btn-secondary">新建商品</Link>}><RelatedList empty={products.data ? '还没有由它开通的商品。' : products.error || '正在读取…'} items={own.map((sku) => ({ key: sku.id, label: sku.name, detail: `${sku.externalProduct}，${formatDuration(sku.durationValue, sku.durationUnit)}`, href: `/admin/skus/${encodeURIComponent(sku.id)}`, aside: <Badge tone={sku.active ? 'success' : 'neutral'}>{sku.active ? '在售' : '停售'}</Badge> }))}/></Card>
     <Card title="专属计划" description="只在调用这个项目的服务时使用。"><RelatedList empty={data ? '没有专属计划，使用共享计划。' : '正在读取…'} items={(data?.plans ?? []).filter((plan) => plan.projectId === project.id).map((plan) => ({ key: plan.id, label: plan.name, detail: plan.description, href: `/admin/plans/${encodeURIComponent(plan.id)}` }))}/></Card>
     <Card title="服务"><RelatedList empty={data ? '没有属于它的服务。' : '正在读取…'} items={(data?.services ?? []).filter((service) => service.projectId === project.id).map((service) => ({ key: service.id, label: service.name, detail: `${service.apis.length} 个 API`, href: `/admin/services/${encodeURIComponent(service.id)}`, aside: <StatusBadge of={enabledStatus} value={String(service.enabled)}/> }))}/></Card>
   </DetailColumns>
 }
 
+const stepText: Record<SetupStep, { title: string; detail: string }> = {
+  credentials: { title: '生成凭据，填到项目里', detail: '凭据由 AccessHub 生成，包括 API Token 和签名密钥，完整内容只显示一次。' },
+  webhook: { title: '填写通知地址', detail: '用户兑换后立即通知项目。不填时由项目定时拉取，开通会慢一些。' },
+  product: { title: '新建由它开通的商品', detail: '商品标识必须和项目里的套餐标识完全一致，项目靠它决定开通什么。' },
+  redeem: { title: '生成一个兑换码，自己试兑换', detail: '请用你在项目里登录的同一个 ProfileHub 账号兑换。这会真的开通一次，之后可以在“购买通知”里撤销。' },
+  delivery: { title: '确认项目收到购买通知', detail: '项目返回成功后，这一步会自动完成。没有收到时，系统每 15 分钟检查一次并重试。' },
+  site: { title: '填写服务网址', detail: '用户兑换后可以直接点过去使用。' },
+}
+
+function SetupCard({ project, setup, products, newProduct }: { project: Project; setup: SetupProgress; products: Sku[]; newProduct: string }) {
+  const base = projectHref(project)
+  const actions: Record<SetupStep, { href: string; label: string }> = {
+    credentials: { href: `${base}/settings`, label: '去生成凭据' },
+    webhook: { href: `${base}/settings`, label: '填写地址' },
+    product: { href: newProduct, label: '新建商品' },
+    redeem: { href: products.length === 1 ? `/admin/skus/${encodeURIComponent(products[0].id)}/codes` : '/admin/skus?kind=external', label: '去生成兑换码' },
+    delivery: { href: `${base}/events`, label: '查看购买通知' },
+    site: { href: `${base}/settings`, label: '填写网址' },
+  }
+  const required = setup.steps.filter((step) => !step.optional)
+  return <Card title="完成接入" description={`必做步骤已完成 ${required.filter((step) => step.done).length} / ${required.length}`}>
+    <ol className="-my-2 divide-y divide-border">{setup.steps.map((step, index) => {
+      const current = step.key === setup.next
+      return <li key={step.key} aria-current={current ? 'step' : undefined} className="flex gap-3 py-3.5">
+        <span aria-hidden className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full text-2xs font-semibold tabular-nums ${step.done ? 'bg-success-soft text-success' : current ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>{step.done ? <Check size={14}/> : index + 1}</span>
+        <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+          <div className="min-w-0"><p className="flex flex-wrap items-center gap-2 text-sm font-medium">{stepText[step.key].title}{step.done ? <span className="sr-only">（已完成）</span> : step.optional && <Badge>可选</Badge>}</p>{!step.done && <p className="mt-0.5 text-xs text-muted-foreground text-pretty">{stepText[step.key].detail}</p>}{step.key === 'delivery' && !step.done && setup.lastError && <p className="mt-1.5 text-xs text-danger">{setup.lastError}。{deliveryAdvice(setup.lastError)}</p>}</div>
+          {!step.done && <Link href={actions[step.key].href} aria-label={`${actions[step.key].label}：${stepText[step.key].title}`} className={`btn shrink-0 self-start ${current ? 'btn-primary' : 'btn-secondary'}`}>{actions[step.key].label}</Link>}
+        </div>
+      </li>
+    })}</ol>
+  </Card>
+}
+
+const guideUrl = 'https://github.com/lc-cn/AccessHub/blob/master/docs/purchase-events.md'
+/** 项目那边要填的、不保密的值。 */
+function ConnectionCard({ project }: { project: Project }) {
+  const values = [['AccessHub 地址', window.location.origin], ['项目编码', project.code], ['拉取接口', `${window.location.origin}/api/downstream/v1/events`]]
+  return <Card title="填到项目里的参数" description="和凭据一起填到项目的配置里。">
+    <dl className="space-y-3 text-sm">{values.map(([label, value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd translate="no"><CopyText value={value} label={label}/></dd></div>)}</dl>
+    <a href={guideUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-8 items-center gap-1 rounded text-sm text-primary underline-offset-4 hover:underline pointer-coarse:min-h-11">给开发者的接入说明<ExternalLink size={13} aria-hidden/></a>
+  </Card>
+}
+
 function ProjectSettings({ project, onSaved }: { project: Project; onSaved: () => Promise<void> }) {
   const url = `/api/admin/projects/${encodeURIComponent(project.id)}`
-  const saved = { name: project.name, code: project.code, webhookUrl: project.webhookUrl ?? '' }
+  const saved = { name: project.name, code: project.code, webhookUrl: project.webhookUrl ?? '', siteUrl: project.siteUrl ?? '' }
   const save = async (patch: Partial<typeof saved & { enabled: boolean }>) => { await sendJson(url, 'PATCH', { ...saved, enabled: project.enabled, ...patch }); await onSaved() }
   const form = useCardForm(saved, save)
   const [credentials, setCredentials] = useState<Credentials | null>(null)
@@ -83,7 +135,8 @@ function ProjectSettings({ project, onSaved }: { project: Project; onSaved: () =
     <FormCard title="基本信息" form={form}>
       <Field label="名称" hint="用户兑换成功后会看到这个名称"><input required maxLength={80} className="access-input" value={form.value.name} onChange={(event) => form.edit({ name: event.target.value })}/></Field>
       <Field label="编码" hint="随每个通知发给项目。修改后项目需要同步调整。"><input required className="access-input font-mono" value={form.value.code} onChange={(event) => form.edit({ code: event.target.value.toLowerCase() })}/></Field>
-      <Field label="通知地址（可选）" hint="必须是公网 HTTPS 地址，不能带查询参数。留空时由项目自行拉取。"><input className="access-input font-mono" inputMode="url" value={form.value.webhookUrl} onChange={(event) => form.edit({ webhookUrl: event.target.value })} placeholder="https://app.example.com/webhooks/accesshub"/></Field>
+      <Field label="通知地址（可选）" hint="项目接收购买通知的完整地址，必须是公网 HTTPS，不能带查询参数。留空时由项目自行拉取。"><input className="access-input font-mono" inputMode="url" value={form.value.webhookUrl} onChange={(event) => form.edit({ webhookUrl: event.target.value })} placeholder="https://app.example.com/webhooks/accesshub"/></Field>
+      <Field label="服务网址（可选）" hint="用户使用这个项目的网页。填写后，兑换成功时会显示前往它的按钮。"><input className="access-input font-mono" inputMode="url" value={form.value.siteUrl} onChange={(event) => form.edit({ siteUrl: event.target.value })} placeholder="https://app.example.com"/></Field>
     </FormCard>
     <DangerCard>
       {project.tokenPrefix && <DangerRow title="更换凭据" detail="旧的 Token 和签名密钥会立即失效，项目换上新凭据前收不到购买结果。"><ConfirmDialog title={`更换“${project.name}”的凭据`} description="旧的 Token 和签名密钥会同时立即失效，不能恢复。项目换上新凭据前，拉取会被拒绝，通知也无法通过验证。" confirmLabel="更换凭据" pendingLabel="正在更换…" onConfirm={issue} trigger={<button type="button" className="btn btn-danger-quiet"><RefreshCw size={15} aria-hidden/>更换凭据</button>}/></DangerRow>}
@@ -96,12 +149,20 @@ function ProjectSettings({ project, onSaved }: { project: Project; onSaved: () =
 
 /** 凭据只在生成时完整显示一次，所以离开这张卡片前一直保留。 */
 function Credential({ project, credentials, onClose, children }: { project: Project; credentials: Credentials | null; onClose: () => void; children?: ReactNode }) {
-  return <Card title="凭据" description="Token 用来拉取购买结果，签名密钥用来确认通知来自 AccessHub。生成时需要近期完成过身份验证。" action={children}>
+  return <Card title="凭据" description="由 AccessHub 生成，再填到项目的配置里。生成前可能需要到 ProfileHub 确认身份。" action={children}>
     {credentials ? <div role="status" className="rounded-xl border border-success/30 bg-success-soft p-4">
-      <div className="flex items-start justify-between gap-3"><div><p className="flex items-center gap-2 text-sm font-semibold text-success"><ShieldCheck size={16} aria-hidden/>请立即保存这两项内容</p><p className="mt-1 text-xs text-success">完整内容只显示这一次，关闭后只能重新更换。</p></div><button type="button" onClick={onClose} aria-label="关闭凭据" className="btn btn-ghost btn-icon -mr-2 -mt-2 shrink-0"><X size={16} aria-hidden/></button></div>
-      <dl className="mt-3 space-y-3 text-sm">{([['API Token', credentials.token], ['签名密钥', credentials.signingSecret]] as const).map(([label, value]) => <div key={label} className="rounded-xl bg-card px-3 py-2"><dt className="text-2xs text-muted-foreground">{label}</dt><dd translate="no"><CopyText value={value} label={label}/></dd></div>)}</dl>
+      <div className="flex items-start justify-between gap-3"><div><p className="flex items-center gap-2 text-sm font-semibold text-success"><ShieldCheck size={16} aria-hidden/>请立即保存这两项内容</p><p className="mt-1 text-xs text-success">完整内容只显示这一次。关闭后看不到，只能重新更换。</p></div><button type="button" onClick={onClose} aria-label="关闭凭据" className="btn btn-ghost btn-icon -mr-2 -mt-2 shrink-0"><X size={16} aria-hidden/></button></div>
+      <dl className="mt-3 space-y-3 text-sm">{([['API Token', '项目用它拉取购买结果，以 ahp_ 开头', credentials.token], ['签名密钥', '项目用它确认通知来自 AccessHub，以 ahs_ 开头', credentials.signingSecret]] as const).map(([label, use, value]) => <div key={label} className="rounded-xl bg-card px-3 py-2"><dt><span className="font-medium">{label}</span><span className="block text-xs text-muted-foreground">{use}</span></dt><dd translate="no" className="mt-1"><CopyText value={value} label={label}/></dd></div>)}</dl>
+      <CopyEnvironment project={project} credentials={credentials}/>
     </div> : <p className="text-sm">{project.tokenPrefix ? <>当前 Token 以 <code>{project.tokenPrefix}</code> 开头。</> : '还没有凭据，项目暂时不能接收购买结果。'}</p>}
   </Card>
+}
+
+function CopyEnvironment({ project, credentials }: { project: Project; credentials: Credentials }) {
+  const { copied, copy } = useCopied()
+  const text = [`ACCESSHUB_URL=${window.location.origin}`, `ACCESSHUB_APPLICATION=${project.code}`, `ACCESSHUB_TOKEN=${credentials.token}`, `ACCESSHUB_SIGNING_SECRET=${credentials.signingSecret}`].join('\n')
+  useUnsavedWarning(true, '凭据只显示这一次，离开后看不到。已经保存好了吗？')
+  return <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><p className="text-xs text-success">也可以连同地址和项目编码一起复制。变量名以项目的说明为准。</p><button type="button" onClick={() => void copy(text)} className="btn btn-secondary shrink-0">{copied ? <Check size={15} aria-hidden/> : <Copy size={15} aria-hidden/>}{copied ? '已复制' : '复制为环境变量'}</button></div>
 }
 
 function ProjectEvents({ project }: { project: Project }) {
@@ -131,7 +192,7 @@ function ProjectEvents({ project }: { project: Project }) {
     {data.events.length ? <DataTable label="购买通知" rows={data.events} busy={loading} columns={[
       { label: '通知', cell: (event) => <NameCell name={<>{event.type === 'purchase.completed' ? '购买完成' : '购买撤销'}{event.type === 'purchase.completed' && revoked.has(event.grantId) && <span className="ml-2"><Badge>已撤销</Badge></span>}</>} detail={`第 ${event.sequence} 条，${formatTime(event.createdAt)}`}/> },
       { label: '商品', cell: (event) => <NameCell name={<code className="text-xs">{event.data.product}</code>} detail={`${event.data.months} 个月`}/> },
-      { label: '状态', cell: (event) => <div className="min-w-0"><StatusBadge of={purchaseDeliveries} value={event.deliveryStatus}/>{event.deliveryAttempts > 0 && <p className="mt-1 text-2xs text-muted-foreground">尝试了 {event.deliveryAttempts} 次</p>}{event.lastError && <p className="mt-1 line-clamp-2 max-w-72 text-2xs text-danger">{event.lastError}</p>}</div> },
+      { label: '状态', cell: (event) => <div className="min-w-0"><StatusBadge of={purchaseDeliveries} value={event.deliveryStatus}/>{event.deliveryAttempts > 0 && <p className="mt-1 text-2xs text-muted-foreground">尝试了 {event.deliveryAttempts} 次</p>}{event.lastError && <p className="mt-1 line-clamp-2 max-w-72 text-2xs text-danger">{event.lastError}</p>}{event.lastError && event.deliveryStatus !== 'delivered' && <p className="mt-1 max-w-72 text-2xs text-muted-foreground">{deliveryAdvice(event.lastError)}</p>}</div> },
       { label: '操作', action: true, cell: (event) => <span className="inline-flex flex-wrap justify-end gap-2 max-md:[&>*]:flex-1">
         <button type="button" disabled={Boolean(busy || blocker) || event.deliveryStatus === 'delivering'} title={blocker || undefined} aria-label={`重新通知第 ${event.sequence} 条`} onClick={() => void act(event, 'retry')} className="btn btn-secondary px-3">{busy === event.id ? '正在处理…' : '重新通知'}</button>
         {event.type === 'purchase.completed' && !revoked.has(event.grantId) && <ConfirmDialog title="撤销这次购买" description={<><span className="block break-all font-mono text-xs">{event.data.product}，{event.data.months} 个月</span><span className="mt-2 block">“{project.name}”会收到通知，收回这次购买开通的内容。撤销后不能恢复，也不会退款。需要退款请在支付渠道处理。</span></>} confirmLabel="撤销购买" pendingLabel="正在撤销…" onConfirm={() => act(event, 'revoke')} trigger={<button type="button" disabled={Boolean(busy)} aria-label={`撤销第 ${event.sequence} 条购买`} className="btn btn-danger-quiet px-3">撤销</button>}/>}

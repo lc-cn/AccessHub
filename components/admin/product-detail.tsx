@@ -1,10 +1,12 @@
 'use client'
 
+import { useSearchParams } from 'next/navigation'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { AfdianMapping, Sku } from '@/components/access-hub/types'
 import { Field, Notice } from '@/components/access-hub/ui'
 import type { NoticeValue } from '@/components/access-hub/ui'
+import { suggestSkuCode } from '@/lib/sku-code'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { groupPlansByScope } from '@/lib/plan-tier'
 import type { Catalog } from './catalog'
@@ -80,7 +82,7 @@ function ContentFields({ form, edit, catalog }: { form: Content; edit: (patch: P
     <Field label="类型"><select className="access-input" value={form.kind} onChange={(event) => changeKind(event.target.value as Sku['kind'])}><option value="plan">订阅计划</option><option value="credits">Credits</option><option value="external">项目商品（由下游项目开通）</option></select></Field>
     {form.kind === 'plan' && <Field label="订阅计划"><select required className="access-input" value={form.planId} onChange={(event) => edit({ planId: event.target.value })}><option value="" disabled>选择计划</option>{groupPlansByScope(catalog.plans).map((group) => <optgroup key={group.projectId ?? ''} label={group.projectName ?? '共享计划'}>{group.plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</optgroup>)}</select></Field>}
     {form.kind === 'credits' && <Field label="Credits 数量"><input type="number" min="1" required className="access-input tabular-nums" value={form.credits} onChange={(event) => edit({ credits: event.target.value })}/></Field>}
-    {form.kind === 'external' && <><Field label="负责开通的项目" hint={catalog.projects.length ? undefined : '还没有项目，请先新增项目。'}><select required className="access-input" value={form.projectId} onChange={(event) => edit({ projectId: event.target.value })}><option value="" disabled>选择项目</option>{catalog.projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></Field><Field label="项目商品标识" hint="和项目约定好的标识，项目根据它决定开通什么"><input required maxLength={128} pattern="\S+" title="不能包含空格" className="access-input font-mono" value={form.externalProduct} onChange={(event) => edit({ externalProduct: event.target.value })} placeholder="pro-monthly"/></Field></>}
+    {form.kind === 'external' && <><Field label="负责开通的项目" hint={catalog.projects.length ? undefined : '还没有项目，请先新增项目。'}><select required className="access-input" value={form.projectId} onChange={(event) => edit({ projectId: event.target.value })}><option value="" disabled>选择项目</option>{catalog.projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></Field><Field label="项目商品标识" hint="必须和项目里的商品或套餐标识完全一致，区分大小写。写错时，项目收到购买也不会开通。"><input required list="known-products" maxLength={128} pattern="\S+" title="不能包含空格" className="access-input font-mono" value={form.externalProduct} onChange={(event) => edit({ externalProduct: event.target.value })} placeholder="basic"/></Field><datalist id="known-products">{[...new Set(catalog.skus.filter((sku) => sku.projectId === form.projectId && sku.externalProduct).map((sku) => sku.externalProduct!))].map((value) => <option key={value} value={value}/>)}</datalist></>}
     {form.kind === 'external' ? <Field label="有效期（月）"><input type="number" min="1" step="1" required className="access-input tabular-nums" value={form.durationValue} onChange={(event) => edit({ durationValue: event.target.value })}/></Field> : <div className="grid grid-cols-2 gap-4">
       <Field label="有效期"><select className="access-input" value={forever ? 'forever' : form.durationUnit} onChange={(event) => edit(event.target.value === 'forever' ? { durationValue: '-1' } : { durationUnit: event.target.value as Sku['durationUnit'], durationValue: forever ? '1' : form.durationValue })}><option value="day">按天</option><option value="month">按月</option><option value="quarter">按季度</option><option value="year">按年</option><option value="forever">永久</option></select></Field>
       {!forever && <Field label="时长"><input type="number" min="1" required className="access-input tabular-nums" value={form.durationValue} onChange={(event) => edit({ durationValue: event.target.value })}/></Field>}
@@ -91,22 +93,27 @@ function ContentFields({ form, edit, catalog }: { form: Content; edit: (patch: P
 export function NewSku() {
   const open = useOpen()
   const { data, error } = useApi<Catalog>('/api/admin/afdian-mappings')
-  const [form, setForm] = useState(emptySku)
+  const projectId = useSearchParams().get('project') ?? ''
+  const initial: SkuForm = projectId ? { ...emptySku, kind: 'external', projectId } : emptySku
+  const [form, setForm] = useState(initial)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<NoticeValue | null>(null)
   const edit = (patch: Partial<SkuForm>) => setForm((current) => ({ ...current, ...patch }))
-  useUnsavedWarning(!saving && JSON.stringify(form) !== JSON.stringify(emptySku))
+  useUnsavedWarning(!saving && JSON.stringify(form) !== JSON.stringify(initial))
+  // Filled in until the admin writes a code of their own.
+  const project = form.kind === 'external' ? data?.projects.find((item) => item.id === form.projectId) : undefined
+  const shown = { ...form, code: form.code || (project ? suggestSkuCode(project.code, form.externalProduct, form.durationValue) : '') }
   const create = async (event: FormEvent) => {
     event.preventDefault(); setSaving(true); setNotice(null)
-    try { const { sku } = await sendJson<{ sku: Sku }>('/api/admin/skus', 'POST', form); open(skuHref(sku.id)) }
+    try { const { sku } = await sendJson<{ sku: Sku }>('/api/admin/skus', 'POST', shown); open(skuHref(sku.id)) }
     catch (reason) { setNotice({ tone: 'error', text: messageOf(reason, '没有新建成功') }); setSaving(false) }
   }
   if (!data) return error ? <Notice value={{ tone: 'error', text: error }}/> : <DetailSkeleton/>
   return <>
     <PageHeader title="新建商品" parent={parent} description="创建后可以连接渠道商品，或手动生成兑换码。"/>
     <form onSubmit={(event) => void create(event)} className="max-w-3xl"><fieldset disabled={saving} className="min-w-0 space-y-6">
-      <Card title="基本信息"><div className="space-y-5"><BasicFields form={form} edit={edit}/></div></Card>
       <Card title="商品内容"><div className="space-y-5"><ContentFields form={form} edit={edit} catalog={data}/></div></Card>
+      <Card title="基本信息"><div className="space-y-5"><BasicFields form={shown} edit={edit}/></div></Card>
       {notice && <Notice value={notice}/>}
       <div className="flex justify-end"><button className="btn btn-primary max-sm:w-full">{saving ? '正在新建…' : '新建商品'}</button></div>
     </fieldset></form>

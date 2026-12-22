@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Activity, KeyRound, TicketCheck, Zap } from "lucide-react";
 import { signInErrorText } from "@/lib/account/sign-in-error";
 import { authClient } from "@/lib/auth-client";
+import { keepRedeemCode } from "@/lib/pending-redeem-code";
+import { codeFromFragment } from "@/lib/redeem-code";
 import { safeNextPath } from "@/lib/safe-next-path";
 
 function errorText(code: string | null) {
@@ -13,9 +15,17 @@ function errorText(code: string | null) {
   return signInErrorText(code, "登录");
 }
 
-export default function LoginForm({ profileHubEnabled, signInError, signedOut, profileHubSignOutUrl }: { profileHubEnabled: boolean; signInError: string | null; signedOut: boolean; profileHubSignOutUrl: string | null }) {
+export default function LoginForm({ profileHubEnabled, signInError, signedOut, redeeming, profileHubSignOutUrl }: { profileHubEnabled: boolean; signInError: string | null; signedOut: boolean; redeeming: boolean; profileHubSignOutUrl: string | null }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(errorText(signInError));
+
+  // Browsers carry the fragment of a redeem link over the redirect to this page. ProfileHub would not return it.
+  useEffect(() => {
+    const code = redeeming ? codeFromFragment(window.location.hash) : "";
+    if (!code) return;
+    keepRedeemCode(code);
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }, [redeeming]);
 
   const signIn = async () => {
     setPending(true);
@@ -76,13 +86,15 @@ export default function LoginForm({ profileHubEnabled, signInError, signedOut, p
             <strong>AccessHub</strong>
           </div>
           <p className="text-xs font-medium text-tone">
-            欢迎回来
+            {redeeming ? "兑换权益" : "欢迎回来"}
           </p>
           <h2 className="mt-2 text-3xl font-semibold tracking-[-.035em]">
-            登录访问控制台
+            {redeeming ? "登录后继续兑换" : "登录访问控制台"}
           </h2>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            注册、登录和找回密码都在 ProfileHub 完成。
+            {redeeming
+              ? "兑换的内容会加入你登录的账号。登录后会回到兑换页面，先确认内容再使用兑换码。没有账号可以在 ProfileHub 注册。"
+              : "注册、登录和找回密码都在 ProfileHub 完成。"}
           </p>
           {signedOut && (
             <p role="status" className="mt-4 text-xs leading-5 text-muted-foreground">

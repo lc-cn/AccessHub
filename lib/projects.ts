@@ -19,16 +19,24 @@ export function parseProjectInput(body: Record<string, unknown>) {
     if (!url.ok || !url.value.startsWith('https://')) return { ok: false, error: '通知地址必须是公网 HTTPS 地址，且不含查询参数' } as const
     webhookUrl = url.value
   }
-  return { ok: true, value: { code, name, webhookUrl, enabled: body.enabled !== false } } as const
+  // Left out by clients that do not know it, and then kept as it is.
+  let siteUrl: string | null | undefined
+  if (body.siteUrl !== undefined) {
+    const rawSite = String(body.siteUrl || '').trim()
+    const url = rawSite ? normalizeServiceBaseUrl(rawSite) : null
+    if (url && (!url.ok || !url.value.startsWith('https://'))) return { ok: false, error: '服务网址必须是公网 HTTPS 地址，且不含查询参数' } as const
+    siteUrl = url?.ok ? url.value : null
+  }
+  return { ok: true, value: { code, name, webhookUrl, ...(siteUrl === undefined ? {} : { siteUrl }), enabled: body.enabled !== false } } as const
 }
 
-const publicProject = { id: projects.id, code: projects.code, name: projects.name, webhookUrl: projects.webhookUrl, tokenPrefix: projects.tokenPrefix, enabled: projects.enabled, createdAt: projects.createdAt, updatedAt: projects.updatedAt }
+const publicProject = { id: projects.id, code: projects.code, name: projects.name, webhookUrl: projects.webhookUrl, siteUrl: projects.siteUrl, tokenPrefix: projects.tokenPrefix, enabled: projects.enabled, createdAt: projects.createdAt, updatedAt: projects.updatedAt }
 
 export function listProjects() {
   return db.select(publicProject).from(projects).orderBy(asc(projects.name))
 }
 
-export async function saveProject(input: { id?: string; actorId: string; value: { code: string; name: string; webhookUrl: string | null; enabled: boolean } }) {
+export async function saveProject(input: { id?: string; actorId: string; value: { code: string; name: string; webhookUrl: string | null; siteUrl?: string | null; enabled: boolean } }) {
   return db.transaction(async (tx) => {
     const [saved] = input.id
       ? await tx.update(projects).set({ ...input.value, updatedAt: new Date() }).where(eq(projects.id, input.id)).returning(publicProject)

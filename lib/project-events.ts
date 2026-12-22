@@ -32,7 +32,7 @@ export async function findProjectBuyer(tx: Transaction, userId: string) {
  */
 async function appendEvent(tx: Transaction, input: { projectId: string; type: ProjectEventType; grantId: string; data: PurchaseEventData }) {
   const [project] = await tx.update(projects).set({ lastEventSequence: sql`${projects.lastEventSequence} + 1` })
-    .where(eq(projects.id, input.projectId)).returning({ sequence: projects.lastEventSequence, code: projects.code, name: projects.name, webhookUrl: projects.webhookUrl, enabled: projects.enabled })
+    .where(eq(projects.id, input.projectId)).returning({ sequence: projects.lastEventSequence, code: projects.code, name: projects.name, siteUrl: projects.siteUrl, webhookUrl: projects.webhookUrl, enabled: projects.enabled })
   if (!project) throw new ProjectEventError('项目不存在')
   // A disabled project cannot be told about the purchase, so nobody would provide it.
   if (!project.enabled && input.type === 'purchase.completed') throw new ProjectDisabledError('项目已停用')
@@ -40,7 +40,7 @@ async function appendEvent(tx: Transaction, input: { projectId: string; type: Pr
     id: randomUUID(), projectId: input.projectId, sequence: project.sequence, type: input.type, grantId: input.grantId, data: input.data,
     deliveryStatus: project.webhookUrl ? 'pending' : 'pull_only', createdAt: new Date(),
   }).returning({ id: projectEvents.id })
-  return { id: event.id, projectCode: project.code, projectName: project.name }
+  return { id: event.id, projectCode: project.code, projectName: project.name, siteUrl: project.siteUrl }
 }
 
 /** `projectId` and `product` come from the redeem code, not from the SKU, which may have changed since the sale. */

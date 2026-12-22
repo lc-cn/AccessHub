@@ -1,4 +1,4 @@
--- baseline-through: 0028_profilehub_roles.sql
+-- baseline-through: 0029_project_site_url.sql
 --
 -- AccessHub 空库基线：一次建出 drizzle/ 下全部增量迁移执行完之后的最终结构。
 -- 这不是增量迁移，只能用于空数据库：
@@ -124,6 +124,7 @@ CREATE TABLE "projects" (
   "code" text NOT NULL UNIQUE,
   "name" text NOT NULL,
   "webhookUrl" text,
+  "siteUrl" text,
   "tokenHash" text,
   "tokenPrefix" text,
   "signingSecretEncrypted" text,
