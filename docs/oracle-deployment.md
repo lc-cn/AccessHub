@@ -2,7 +2,7 @@
 
 From 2026-09-28 the Web application ran as a Node.js process behind Caddy on an
 Oracle host, with the `accesshub-edge` Worker bridging ProfileHub and the Commerce
-Queue. Production is moving back to the `accesshub` Worker, following
+Queue. On 2026-12-22 production moved back to the `accesshub` Worker, following
 [Cloudflare cutover](./cloudflare-deployment.md#7-cut-over-the-production-domain).
 Do not publish new releases to the Oracle host. Stop `accesshub-web` once the
 checks after the cutover pass; start it again only for a rollback.
@@ -32,7 +32,9 @@ After the Worker has run without problems for the agreed period, and with the
 owner's approval, for AccessHub only:
 
 1. Disable `accesshub-web`. Remove its Caddy routes and the
-   `origin-accesshub.l2cl.link` DNS record.
+   `origin-accesshub.l2cl.link` DNS record. Keep the proxied `l2cl.link` and
+   `www.l2cl.link` DNS records: the Worker routes only run while they exist, so
+   deleting them takes the site down.
 2. Delete `/etc/accesshub/web.env` and the old release directories. Rotate
    `COMMERCE_INTERNAL_SECRET` in both Workers, since the host held it. Keep the
    host's own AccessHub database: it is the only record of orders placed there.
