@@ -9,8 +9,8 @@ const ROOT = new URL('../../', import.meta.url)
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    // Next publishes this entry point without an "exports" map.
-    if (specifier === 'next/server') return nextResolve('next/server.js', context)
+    // Next publishes these entry points without an "exports" map.
+    if (specifier === 'next/server' || specifier === 'next/headers') return nextResolve(`${specifier}.js`, context)
     const isAlias = specifier.startsWith('@/')
     const isRelative = /^\.\.?\//.test(specifier) && context.parentURL?.startsWith(ROOT.href) && !context.parentURL.includes('/node_modules/')
     if (isAlias || isRelative) {

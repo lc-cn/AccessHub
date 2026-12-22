@@ -22,6 +22,25 @@ IdP 必须配置 RSA PKCS8 私钥；本项目不持有该私钥，使用 Discove
 
 生产配置使用 HTTPS 和真实域名，回调必须逐字登记。服务器 Secret 不得设置为 NEXT_PUBLIC_*。本次未修改原有数据库环境变量。
 
+## 登录方式统一到 ProfileHub
+
+第一步（当前）：Passkey、验证器在 ProfileHub 的安全设置（`/profile?tab=security`）管理，AccessHub 不再接受新的 Passkey、验证器和 GitHub 绑定。以前添加的继续有效，也可以移除。没有关联 ProfileHub 的用户会在控制台首页和个人中心看到绑定提示；绑定由用户登录后主动完成，按 ProfileHub 的 `sub` 记录，不会因为邮箱相同自动合并。
+
+敏感操作的重新验证使用邮箱验证码或以前添加的 Passkey；通过 ProfileHub 登录本身不算近期强验证。绑定登录方式、移除旧 Passkey 和关闭双重验证都要求近期强验证。
+
+第二步：用户都关联后，再关闭其他登录方式。关闭前先用下面的只读查询确认还有多少人没有关联：
+
+```sql
+SELECT u.role,
+       count(*) AS total,
+       count(*) FILTER (WHERE NOT EXISTS (
+         SELECT 1 FROM account a WHERE a."userId" = u.id AND a."providerId" = 'profilehub'
+       )) AS not_linked
+FROM "user" u
+GROUP BY u.role
+ORDER BY u.role;
+```
+
 在 ProfileHub 仓库可运行：
 
 ```bash

@@ -6,6 +6,7 @@ import { withRequestDatabase } from '@/lib/db'
 import { account, apiUsage, creditGrants, planEntitlements, projects, providerOfferMappings, skus, subscriptionPlans, user } from '@/lib/db/schema'
 import { AFDIAN_PROVIDER_ID, isAfdianOAuthConfigured } from '@/lib/afdian-oauth'
 import { afdianCheckoutUrl } from '@/lib/afdian-commerce'
+import { getProfileHubOAuthConfig, PROFILEHUB_PROVIDER_ID } from '@/lib/profilehub-oauth'
 import { readDefaultPlans, readHeldPlans } from '@/lib/plan-policies'
 import { countEffectivePlanSubscribers } from '@/lib/plan-subscriber-counts'
 import { usagePeriodKeys } from '@/lib/usage-periods'
@@ -65,14 +66,16 @@ export async function GET() {
       or(isNull(planEntitlements.expiresAt), gt(planEntitlements.expiresAt, now)),
     )
 
-    const [[userRow], heldPlans, [benefits], [creditBalance], [creditBenefits], [afdianAccount]] = await Promise.all([
+    const [[userRow], heldPlans, [benefits], [creditBalance], [creditBenefits], linkedAccounts] = await Promise.all([
       db.select({ id: user.id, name: user.name, image: user.image, role: user.role, createdAt: user.createdAt }).from(user).where(eq(user.id, session.user.id)).limit(1),
       readHeldPlans(db, session.user.id, now),
       db.select({ count: count() }).from(planEntitlements).where(activeEntitlement),
       db.select({ total: sql<number>`coalesce(sum(${creditGrants.remainingCredits}), 0)::int`.mapWith(Number) }).from(creditGrants).where(and(eq(creditGrants.userId, session.user.id), gt(creditGrants.remainingCredits, 0), or(isNull(creditGrants.expiresAt), gt(creditGrants.expiresAt, now)))),
       db.select({ count: count() }).from(creditGrants).where(and(eq(creditGrants.userId, session.user.id), gt(creditGrants.remainingCredits, 0), or(isNull(creditGrants.expiresAt), gt(creditGrants.expiresAt, now)))),
-      db.select({ id: account.id }).from(account).where(and(eq(account.userId, session.user.id), eq(account.providerId, AFDIAN_PROVIDER_ID))).limit(1),
+      db.select({ providerId: account.providerId }).from(account).where(eq(account.userId, session.user.id)),
     ])
+
+    const isLinked = (providerId: string) => linkedAccounts.some((item) => item.providerId === providerId)
 
     // The overview describes the shared plans; plans of single projects are listed apart.
     const defaults = await readDefaultPlans(db)
@@ -108,7 +111,8 @@ export async function GET() {
       projectPlans: projectPlans.map((plan, index) => ({ ...plan, projectName: planRows.find((item) => item.id === plan.planId)?.projectName ?? null, usage: projectUsages[index] })),
       activeBenefits: (benefits?.count ?? 0) + (creditBenefits?.count ?? 0),
       creditsRemaining: creditBalance?.total ?? 0,
-      afdian: { linked: Boolean(afdianAccount), oauthConfigured: isAfdianOAuthConfigured() },
+      afdian: { linked: isLinked(AFDIAN_PROVIDER_ID), oauthConfigured: isAfdianOAuthConfigured() },
+      profileHubLinkRequired: getProfileHubOAuthConfig() !== null && !isLinked(PROFILEHUB_PROVIDER_ID),
       plans: planRows,
     })
   })

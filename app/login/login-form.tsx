@@ -14,9 +14,17 @@ import {
   Zap,
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
+import { safeNextPath } from "@/lib/safe-next-path";
 import { useCodeSendCooldown } from "@/lib/use-code-send-cooldown";
 
-export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: boolean }) {
+function signInErrorText(code: string | null) {
+  if (!code) return "";
+  return code === "account_not_linked"
+    ? "这个邮箱已有 AccessHub 账户，但还没有绑定所选的登录方式。请先用原来的方式登录，再到“账号绑定”完成绑定。"
+    : "登录没有完成，请重试。";
+}
+
+export default function LoginForm({ profileHubEnabled, signInError }: { profileHubEnabled: boolean; signInError: string | null }) {
   const [pending, setPending] = useState<
     | "profilehub"
     | "github"
@@ -28,7 +36,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
     | "forgot"
     | null
   >(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(signInErrorText(signInError));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
@@ -37,18 +45,19 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
 
   const destination = () => {
     const next = new URLSearchParams(window.location.search).get("next");
-    return next?.startsWith("/") && !next.startsWith("//")
-      ? next
-      : "/dashboard";
+    return safeNextPath(next, "/dashboard");
   };
 
   const signIn = async (provider: "github" | "afdian" | "profilehub") => {
     setPending(provider);
     setError("");
     const next = new URLSearchParams(window.location.search).get("next");
-    const callbackURL =
-      next?.startsWith("/") && !next.startsWith("//") ? next : "/";
-    const result = await authClient.signIn.social({ provider, callbackURL });
+    const callbackURL = safeNextPath(next, "/");
+    const result = await authClient.signIn.social({
+      provider,
+      callbackURL,
+      errorCallbackURL: `/login?next=${encodeURIComponent(callbackURL)}`,
+    });
     if (result?.error) {
       setError(
         provider === "profilehub"
@@ -118,7 +127,11 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
     setError("");
     const result = await authClient.signIn.passkey();
     if (result.error) {
-      setError("未能使用 Passkey 登录，请确认浏览器支持并重试。");
+      setError(
+        profileHubEnabled
+          ? "未能使用 Passkey 登录。在 ProfileHub 添加的 Passkey，请选择“使用 ProfileHub 登录”。"
+          : "未能使用 Passkey 登录，请确认浏览器支持并重试。",
+      );
       setPending(null);
       return;
     }
@@ -178,7 +191,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
           </div>
         </div>
         <p className="relative text-xs text-muted-foreground">
-          AccessHub 支持 ProfileHub、Passkey 与邮箱登录
+          AccessHub 支持 ProfileHub、第三方账户与邮箱登录
         </p>
       </section>
 
@@ -197,14 +210,14 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
             登录访问控制台
           </h2>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            使用 Passkey、邮箱验证码或已绑定的第三方账户登录。
+            使用{profileHubEnabled ? " ProfileHub、" : ""}邮箱验证码或已绑定的第三方账户登录。
           </p>
           <div className="mt-9 space-y-3">
             {profileHubEnabled && (
               <button
                 onClick={() => void signIn("profilehub")}
                 disabled={pending !== null}
-                className="btn btn-secondary min-h-12 w-full"
+                className="btn btn-primary min-h-12 w-full"
               >
                 <KeyRound size={18} />
                 {pending === "profilehub" ? "正在跳转…" : "使用 ProfileHub 登录"}
@@ -213,12 +226,12 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
             <button
               onClick={() => void signInWithPasskey()}
               disabled={pending !== null}
-              className="btn btn-primary min-h-12 w-full"
+              className={`btn ${profileHubEnabled ? "btn-secondary" : "btn-primary"} min-h-12 w-full`}
             >
               <Fingerprint size={18} />
               {pending === "passkey"
                 ? "正在验证 Passkey…"
-                : "使用 Passkey 登录"}
+                : "使用已绑定的 Passkey 登录"}
               <ArrowRight size={15} />
             </button>
             <div className="grid grid-cols-2 gap-3">
