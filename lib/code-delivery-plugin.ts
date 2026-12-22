@@ -1,4 +1,5 @@
 import { APIError, createAuthMiddleware } from 'better-auth/api'
+import { describeDeliveryError } from './email/delivery-error.ts'
 
 /**
  * Better Auth logs a failed code delivery and still answers "sent". Report the
@@ -8,15 +9,6 @@ import { APIError, createAuthMiddleware } from 'better-auth/api'
 const REPORTED_PATHS = new Set(['/email-otp/send-verification-otp', '/two-factor/send-otp'])
 
 const failedRequests = new WeakSet<Request>()
-
-/** Provider replies can quote the recipient; keep addresses, codes and line breaks out of the log. */
-export function describeDeliveryError(error: unknown): string {
-  return (error instanceof Error ? error.message : 'unknown error')
-    .replace(/\s+/g, ' ')
-    .replace(/[^\s<>"'(),:;=]+@[^\s<>"'(),:;=]+/g, '[address]')
-    .replace(/\d{6,}/g, '[digits]')
-    .slice(0, 200)
-}
 
 function logFailure(error: unknown) {
   // Better Auth's own log line keeps only the stack in the Worker build, not the reason.
