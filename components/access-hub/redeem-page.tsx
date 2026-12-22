@@ -14,7 +14,7 @@ type RedeemResult = { kind: 'credits'; credits: number } | { kind: 'plan'; plan?
 type Step = { name: 'enter' } | { name: 'confirm'; preview: RedeemPreview } | { name: 'done'; result: RedeemResult }
 type Problem = { text: string; code?: string }
 
-const post = <T,>(url: string, code: string) => requestJson<T>(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) })
+const post = <T,>(url: string, body: { code: string; accountId?: string }) => requestJson<T>(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 const problemOf = (error: unknown): Problem => ({ text: error instanceof Error ? error.message : '兑换没有完成，请稍后重试', code: error instanceof HttpError ? error.code : undefined })
 
 export function RedeemPage({ onChanged }: { onChanged: () => Promise<void> }) {
@@ -26,10 +26,10 @@ export function RedeemPage({ onChanged }: { onChanged: () => Promise<void> }) {
 
   const check = useCallback(async (input: string) => {
     const value = normalizeRedeemCode(input)
-    if (!value) return setProblem({ text: '请输入兑换码' })
+    if (!value) { setProblem({ text: '请输入兑换码' }); return false }
     setCode(value); setPending(true); setProblem(null)
-    try { setStep({ name: 'confirm', preview: await post<RedeemPreview>('/api/redeem/preview', value) }) }
-    catch (error) { setProblem(problemOf(error)) }
+    try { setStep({ name: 'confirm', preview: await post<RedeemPreview>('/api/redeem/preview', { code: value }) }); return true }
+    catch (error) { setStep({ name: 'enter' }); setProblem(problemOf(error)); return false }
     finally { setPending(false) }
   }, [])
 
@@ -50,11 +50,16 @@ export function RedeemPage({ onChanged }: { onChanged: () => Promise<void> }) {
   const redeem = async (preview: RedeemPreview) => {
     setPending(true); setProblem(null)
     try {
-      const result = await post<RedeemResult>('/api/redeem', preview.code)
+      const result = await post<RedeemResult>('/api/redeem', { code: preview.code, accountId: preview.account.id })
       setCode(''); setStep({ name: 'done', result })
       await onChanged()
-    } catch (error) { setProblem(problemOf(error)) }
-    finally { setPending(false) }
+    } catch (error) {
+      const problem = problemOf(error)
+      if (problem.code !== 'account_changed') return setProblem(problem)
+      // Show the account that is signed in now and why the confirmation is back, or why that account cannot redeem.
+      if (await check(preview.code)) setProblem(problem)
+      await onChanged()
+    } finally { setPending(false) }
   }
   const restart = () => { setCode(''); setProblem(null); setStep({ name: 'enter' }) }
   const submit = (event: FormEvent) => { event.preventDefault(); void check(code) }

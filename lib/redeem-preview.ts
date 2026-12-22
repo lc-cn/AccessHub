@@ -12,8 +12,11 @@ export type RedeemPreview = {
   credits: number | null
   durationValue: number
   durationUnit: string
-  account: { name: string; email: string }
+  account: { id: string; name: string; email: string }
 }
+
+/** The confirmation names an account, and another tab may have signed in with a different one since. Clients that send no account are not checked. */
+export const accountChanged = (confirmed: unknown, userId: string) => confirmed !== undefined && confirmed !== userId
 
 type Refusal = { status: 404 | 409; error: string; code: string }
 
@@ -47,6 +50,6 @@ export async function previewRedeemCode(db: Pick<typeof Database, 'select'>, inp
       : item.planName ? planLabel(item.planName, project?.name) : '订阅计划'
   return { ok: true, value: {
     code: input.code, kind: item.kind as RedeemPreview['kind'], title, projectName: project?.name ?? null, credits: item.credits,
-    durationValue: item.durationValue, durationUnit: item.durationUnit, account: { name: owner?.name ?? '', email: owner?.email ?? '' },
+    durationValue: item.durationValue, durationUnit: item.durationUnit, account: { id: input.userId, name: owner?.name ?? '', email: owner?.email ?? '' },
   } }
 }
