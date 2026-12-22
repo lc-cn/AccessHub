@@ -4,6 +4,16 @@
   "compatibility_date": "2026-09-17",
   "compatibility_flags": ["nodejs_compat"],
   "main": "vinext/server/fetch-handler",
+  // Routes run this Worker in front of the existing proxied DNS records. Custom
+  // domains would need those records deleted first, which interrupts the site.
+  "routes": [
+    { "pattern": "l2cl.link/*", "zone_name": "l2cl.link" },
+    { "pattern": "www.l2cl.link/*", "zone_name": "l2cl.link" }
+  ],
+  // Keep a second address that does not depend on the production domain.
+  "workers_dev": true,
+  // Previews would run unmerged code in public with production secrets and data.
+  "preview_urls": false,
   "assets": {
     "directory": "dist/client",
     "not_found_handling": "none",
@@ -39,6 +49,9 @@
       "GITHUB_CLIENT_ID",
       "GITHUB_CLIENT_SECRET",
       "NEXT_PUBLIC_AFDIAN_URL",
+      "PROFILEHUB_CLIENT_ID",
+      "PROFILEHUB_CLIENT_SECRET",
+      "PROFILEHUB_ISSUER_URL",
       "SERVICE_CREDENTIALS_KEY",
       "SMTP_FROM",
       "SMTP_HOST",
@@ -54,7 +67,6 @@
     { "binding": "QQSIGN", "service": "qsign" },
     { "binding": "PROFILEHUB_EGRESS", "service": "accesshub-commerce" }
   ],
-  // After creating Hyperdrive, uncomment this binding and replace the id.
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
