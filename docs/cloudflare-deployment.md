@@ -24,8 +24,6 @@ Build once so vinext creates the deployment config, then add each sensitive valu
 pnpm build:vinext
 pnpm exec wrangler secret put DATABASE_URL --config dist/server/wrangler.json
 pnpm exec wrangler secret put BETTER_AUTH_SECRET --config dist/server/wrangler.json
-pnpm exec wrangler secret put GITHUB_CLIENT_ID --config dist/server/wrangler.json
-pnpm exec wrangler secret put GITHUB_CLIENT_SECRET --config dist/server/wrangler.json
 pnpm exec wrangler secret put SERVICE_CREDENTIALS_KEY --config dist/server/wrangler.json
 pnpm exec wrangler secret put AFDIAN_WEBHOOK_SECRET --config dist/server/wrangler.json
 pnpm exec wrangler secret put AFDIAN_USER_ID --config dist/server/wrangler.json
@@ -36,26 +34,13 @@ pnpm exec wrangler secret put AFDIAN_OAUTH_CLIENT_SECRET --config dist/server/wr
 pnpm exec wrangler secret put PROFILEHUB_ISSUER_URL --config dist/server/wrangler.json
 pnpm exec wrangler secret put PROFILEHUB_CLIENT_ID --config dist/server/wrangler.json
 pnpm exec wrangler secret put PROFILEHUB_CLIENT_SECRET --config dist/server/wrangler.json
-pnpm exec wrangler secret put SMTP_HOST --config dist/server/wrangler.json
-pnpm exec wrangler secret put SMTP_FROM --config dist/server/wrangler.json
-pnpm exec wrangler secret put SMTP_USER --config dist/server/wrangler.json
-pnpm exec wrangler secret put SMTP_PASS --config dist/server/wrangler.json
 ```
 
-Also configure `BETTER_AUTH_URL`, `SMTP_PORT`, `SMTP_SECURE`, and `FRESH_SESSION_MAX_AGE_MINUTES` with the same command and `--config` option. They are not credentials, but using `wrangler secret put` during the preview phase avoids committing environment-specific values. `NEXT_PUBLIC_AFDIAN_URL` is a build-time public value and must be present in the build environment.
+Also configure `BETTER_AUTH_URL` and `FRESH_SESSION_MAX_AGE_MINUTES` with the same command and `--config` option. They are not credentials, but using `wrangler secret put` during the preview phase avoids committing environment-specific values. `NEXT_PUBLIC_AFDIAN_URL` is a build-time public value and must be present in the build environment.
 
 `PROFILEHUB_ADMIN_ROLE` is optional and also set with `wrangler secret put`. Follow the order in [profilehub-oidc.md](profilehub-oidc.md#管理员由-profilehub-角色决定) first; otherwise every ProfileHub sign-in is refused.
 
-Only set optional Afdian, OAuth, or SMTP values for features that are enabled. Never copy `.env.local` into the Worker bundle.
-
-On Cloudflare, mail is sent through the provider's HTTPS API instead of an SMTP TCP socket. `SMTP_HOST` selects the provider; any other host is refused:
-
-| Provider | `SMTP_HOST` | `SMTP_USER` | `SMTP_PASS` |
-|----------|-------------|-------------|-------------|
-| Resend | `smtp.resend.com` | `resend` | API key; "Sending access" is enough |
-| Mailjet | `in-v3.mailjet.com` | API Key | Secret Key |
-
-`SMTP_FROM` must use a domain verified at that provider. `SMTP_PORT` and `SMTP_SECURE` are validated but not used on Cloudflare; set `465` and `true` so the same values also work on Node, which uses the SMTP endpoint through Nodemailer. When switching providers, change all of these together: a mixed set makes every send fail.
+The three `PROFILEHUB_*` values are required: ProfileHub is the only way to sign in. Only set optional Afdian values for features that are enabled. Never copy `.env.local` into the Worker bundle.
 
 ## 3. Apply the database migration
 
@@ -161,12 +146,11 @@ After changing bindings in `wrangler.jsonc`, rebuild before deploying because vi
 
 Validate these paths on the `workers.dev` preview URL:
 
-1. GitHub login, logout, session refresh, and administrator routing.
+1. ProfileHub login, logout, session refresh, and administrator routing.
 2. Dashboard, account center, API-key creation, and default API-key retrieval.
 3. One free API and one billable API through both HTTP and Worker Binding transports.
 4. Upstream timeout/non-200 behavior and the rule that only HTTP 200 consumes usage.
 5. Redeem-code fulfillment, Afdian webhook idempotency, Queue/Workflow progress, DLQ behavior, and private-message delivery.
-6. Password reset and verification email through the configured HTTPS email transport (Resend or Mailjet).
 
 ### Production Git builds
 
@@ -223,8 +207,8 @@ Before merging:
    next step still reports that the latest version is not deployed, redeploy
    `master` and repeat it. Do not deploy a version created by
    `wrangler versions secret`: it may contain unmerged code.
-2. Copy the settings of the running Node deployment to the Worker. Sessions,
-   two-factor secrets and stored upstream credentials only stay valid if
+2. Copy the settings of the running Node deployment to the Worker. Sessions
+   and stored upstream credentials only stay valid if
    `BETTER_AUTH_SECRET` and `SERVICE_CREDENTIALS_KEY` are identical, and Commerce
    commands need the same `COMMERCE_INTERNAL_SECRET`. The script prints names only:
 
@@ -251,7 +235,7 @@ Before merging:
 After merging, wait for both Workers Builds checks, then:
 
 1. `https://l2cl.link/api/health` returns `200`; `www.l2cl.link` redirects to it.
-2. Sign in with ProfileHub, load `/dashboard`, and request one email code.
+2. Sign in with ProfileHub, and load `/dashboard`.
 3. Call one QQSign API. The `QQSIGN` binding uses the existing `qsign` Worker. Its
    sessions are separate from the native process, so clients may need to
    `/register` again.

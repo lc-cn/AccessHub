@@ -35,7 +35,6 @@ export type DashboardData = {
   activeBenefits?: number
   creditsRemaining?: number
   afdian?: { linked: boolean; oauthConfigured: boolean }
-  profileHubLinkRequired?: boolean
   plans: DashboardPlan[]
 }
 
@@ -162,8 +161,8 @@ export type AdminOverviewData = {
 }
 
 export type AdminUserDetailData = {
-  user: { id: string; name: string; email: string; emailVerified: boolean; image: string | null; role: string; twoFactorEnabled: boolean; suspendedAt: string | null; createdAt: string; updatedAt: string }
-  security: { identities: Array<{ id: string; provider: string; disabledAt: string | null; hasPassword: boolean; createdAt: string }>; passkeyCount: number; activeSessionCount: number; hasTotp: boolean }
+  user: { id: string; name: string; email: string; emailVerified: boolean; image: string | null; role: string; suspendedAt: string | null; createdAt: string; updatedAt: string }
+  security: { identities: Array<{ id: string; provider: string; disabledAt: string | null; hasPassword: boolean; createdAt: string }>; activeSessionCount: number }
   summary: { creditsRemaining: number; requests30d: number; chargedUnits30d: number; successfulRequests30d: number; orderCount: number }
   entitlements: Array<{ id: string; planId: string; planName: string; projectName: string | null; rank: number; source: string; startsAt: string; expiresAt: string | null; active: boolean }>
   credits: Array<{ id: string; credits: number; remainingCredits: number; source: string; expiresAt: string | null; createdAt: string; active: boolean }>

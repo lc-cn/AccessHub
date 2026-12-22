@@ -17,7 +17,7 @@ AccessHub 是面向 API 服务提供者的可自行部署的管理平台。管�
 | 商品与权益 | 本地 SKU、订单、支付记录、订阅、兑换码与权益核销                                       |
 | 爱发电适配 | 商品映射、付款事件去重、兑换码履约及私信交付                                           |
 | 异步运维   | 独立 Commerce Worker、Queue、Workflows、事务 Outbox、死信查看与人工重放                |
-| 用户账号   | GitHub 登录、可选 OIDC 登录、邮件登录、多因素认证及会话管理；Passkey 和验证器在 ProfileHub 统一管理                   |
+| 用户账号   | 通过 ProfileHub 登录、会话管理和爱发电绑定；注册、密码、Passkey 和验证器在 ProfileHub 统一管理 |
 
 支付平台提供付款事实，AccessHub 维护本地订单、订阅与最终 API 权益。当前已接入的支付适配器是爱发电；领域模型中出现其他支付平台名称，不代表已经实现其适配器。
 
@@ -47,9 +47,9 @@ curl 'https://your-accesshub.example/api/gateway/service-code/api-code?key=YOUR_
 
 ## 与 ProfileHub 一起使用
 
-[ProfileHub](https://github.com/lc-cn/ProfileHub) 是配套的身份与权限管理项目。AccessHub 可通过 Better Auth Generic OAuth 接入 ProfileHub，使用 PKCE、Discovery 和 JWKS 验证身份，然后建立自己的会话。
+[ProfileHub](https://github.com/lc-cn/ProfileHub) 是配套的身份与权限管理项目。AccessHub 只通过它登录：以 Better Auth Generic OAuth 接入，使用 PKCE、Discovery 和 JWKS 验证身份，然后建立自己的会话。
 
-两个项目可以独立使用。接入 ProfileHub 不会赋予 AccessHub 的 API 权限或订阅权益。设置 `PROFILEHUB_ADMIN_ROLE` 后，由 ProfileHub 的角色决定谁是 AccessHub 管理员。配置方式见 [OIDC 接入指南](docs/profilehub-oidc.md)。
+接入 ProfileHub 不会赋予 AccessHub 的 API 权限或订阅权益。设置 `PROFILEHUB_ADMIN_ROLE` 后，由 ProfileHub 的角色决定谁是 AccessHub 管理员。配置方式见 [OIDC 接入指南](docs/profilehub-oidc.md)。
 
 ## 本地开发
 
@@ -70,11 +70,12 @@ DATABASE_URL=postgresql://user:password@localhost:5432/accesshub
 BETTER_AUTH_URL=http://localhost:3000
 BETTER_AUTH_SECRET=replace-with-a-random-secret
 SERVICE_CREDENTIALS_KEY=replace-with-another-random-secret-at-least-32-characters
-GITHUB_CLIENT_ID=your-github-client-id
-GITHUB_CLIENT_SECRET=your-github-client-secret
+PROFILEHUB_ISSUER_URL=https://your-profilehub.example
+PROFILEHUB_CLIENT_ID=your-profilehub-client-id
+PROFILEHUB_CLIENT_SECRET=your-profilehub-client-secret
 ```
 
-GitHub 登录回调为 `http://localhost:3000/api/auth/callback/github`。
+在 ProfileHub 创建客户端，登录回调为 `http://localhost:3000/api/auth/callback/profilehub`，见 [身份接入](docs/profilehub-oidc.md)。
 
 **初始化数据库。** 对一个空的 PostgreSQL 数据库执行一次：
 
@@ -94,8 +95,6 @@ pnpm dev
 
 ### 按需启用
 
-- **邮件登录与找回密码**：配置完整的 SMTP 参数后启用，见 [邮件部署](docs/smtp-deployment.md)。
-- **ProfileHub 登录**：配置 `PROFILEHUB_ISSUER_URL`、`PROFILEHUB_CLIENT_ID`、`PROFILEHUB_CLIENT_SECRET`，见 [身份接入](docs/profilehub-oidc.md)。
 - **爱发电账号绑定与履约**：需要自己的 OAuth 应用、创作者凭据、Webhook Secret 和商品映射；异步履约还依赖下述 Commerce Worker。
 
 `SERVICE_CREDENTIALS_KEY` 用于加密上游凭据及可供测试控制台读取的默认 API Key。应稳定保存，直接替换会使现有密文无法解密。环境文件及任何真实凭据均不应提交到仓库。

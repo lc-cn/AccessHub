@@ -1,28 +1,44 @@
-import { createAuthMiddleware } from 'better-auth/api'
+import { createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
 import { eq } from 'drizzle-orm'
-import { db } from '@/lib/db'
-import { session } from '@/lib/db/schema'
+import { decodeJwt } from 'jose'
+import { db } from './db/index.ts'
+import { session } from './db/schema.ts'
+import { PROFILEHUB_PROVIDER_ID } from './profilehub-oauth.ts'
 
-const strongAuthenticationPaths = new Map([
-  ['/sign-in/email-otp', 'email_otp'],
-  ['/email-otp/verify-email', 'email_verification'],
-  ['/passkey/verify-authentication', 'passkey'],
-  ['/two-factor/verify-totp', 'totp'],
-  ['/two-factor/verify-otp', 'mfa_otp'],
-  ['/two-factor/verify-backup-code', 'backup_code'],
-])
+type StoredAccount = { providerId: string; userId: string; idToken?: string | null }
 
+/** Who signed in at ProfileHub, and when, for the callback request being handled. */
+const authentications = new WeakMap<Request, { userId: string; authenticatedAt: Date }>()
+
+/**
+ * Runs after Better Auth stored the tokens of a ProfileHub round trip. By then
+ * it has checked the signature, issuer, audience and nonce of the ID token, and
+ * that its subject belongs to this user. A refused round trip stores nothing.
+ */
+export async function rememberProfileHubAuthentication(account: StoredAccount, ctx: { request?: Request } | null) {
+  if (account.providerId !== PROFILEHUB_PROVIDER_ID || !account.idToken || !ctx?.request) return
+  const authTime = decodeJwt(account.idToken).auth_time
+  if (typeof authTime !== 'number') return
+  // The clocks of both servers may differ slightly; a time in the future would never count as recent.
+  authentications.set(ctx.request, { userId: account.userId, authenticatedAt: new Date(Math.min(authTime * 1000, Date.now())) })
+}
+
+/**
+ * Records on the session when its user last signed in at ProfileHub. That may be
+ * long ago: ProfileHub only asks again when the request says `prompt=login`.
+ */
 export function strongAuthenticationPlugin() {
   return {
     id: 'accesshub-strong-authentication',
     hooks: {
       after: [{
-        matcher(context: { path?: string }) { return strongAuthenticationPaths.has(context.path || '') },
+        matcher(context: { path?: string }) { return context.path === '/callback/:id' },
         handler: createAuthMiddleware(async (ctx) => {
-          const authenticated = ctx.context.newSession ?? ctx.context.session
-          const method = strongAuthenticationPaths.get(ctx.path)
-          if (!authenticated?.session.id || !method) return
-          await db.update(session).set({ strongAuthAt: new Date(), strongAuthMethod: method }).where(eq(session.id, authenticated.session.id))
+          const authentication = ctx.request && authentications.get(ctx.request)
+          if (!authentication) return
+          const current = ctx.context.newSession ?? await getSessionFromCtx(ctx)
+          if (current?.user.id !== authentication.userId) return
+          await db.update(session).set({ strongAuthAt: authentication.authenticatedAt, strongAuthMethod: PROFILEHUB_PROVIDER_ID }).where(eq(session.id, current.session.id))
         }),
       }],
     },

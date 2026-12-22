@@ -19,20 +19,17 @@ before(async () => {
     DATABASE_URL: schema.url,
     BETTER_AUTH_URL: ORIGIN,
     BETTER_AUTH_SECRET: 'sign-in-method-policy-test-0123456789',
-    GITHUB_CLIENT_ID: 'github',
-    GITHUB_CLIENT_SECRET: 'github',
     AFDIAN_OAUTH_CLIENT_ID: 'afdian',
     AFDIAN_OAUTH_CLIENT_SECRET: 'afdian',
     NEXT_PUBLIC_AFDIAN_URL: 'https://afdian.com/a/example',
   })
   auth = (await import('../../lib/auth.ts')).auth
-  await schema.client.query(`INSERT INTO "${schema.name}"."user" (id, name, email, "emailVerified", "twoFactorEnabled") VALUES ('u1', 'User', 'u1@example.test', true, true)`)
+  await schema.client.query(`INSERT INTO "${schema.name}"."user" (id, name, email, "emailVerified") VALUES ('u1', 'User', 'u1@example.test', true)`)
   const context = await auth.$context
   const { createHmac } = await import('node:crypto')
   const signature = createHmac('sha256', context.secret).update('token-1').digest('base64')
   cookie = `${context.authCookies.sessionToken.name}=${encodeURIComponent(`token-1.${signature}`)}`
 })
-// Turning off two-factor replaces the session, so each test starts from its own.
 beforeEach(async () => {
   await schema.client.query(`DELETE FROM "${schema.name}"."session"`)
   await schema.client.query(`INSERT INTO "${schema.name}"."session" (id, token, "userId", "expiresAt") VALUES ('s1', 'token-1', 'u1', now() + interval '1 day')`)
@@ -49,54 +46,55 @@ async function call(path: string, body: object = {}, headers: Record<string, str
   }))
   return { status: response.status, body: await response.json().catch(() => null) as { code?: string; message?: string; url?: string } | null }
 }
-const link = (provider: string) => call('/link-social', { provider, callbackURL: '/account/connections', disableRedirect: true })
+const linkAfdian = (extra: object = {}) => call('/link-social', { provider: 'afdian', callbackURL: '/account/connections', disableRedirect: true, ...extra })
 
-test('a signed-in session cannot enrol a factor or read its secrets', async () => {
+test('every other way to sign in is gone', async () => {
   await setStrongAuth('1 minute')
-  for (const path of ['/two-factor/enable', '/two-factor/get-totp-uri', '/two-factor/generate-backup-codes', '/passkey/verify-registration']) {
-    assert.equal((await call(path)).status, 404, path)
-  }
-  for (const path of ['/two-factor/send-otp', '/two-factor/verify-otp', '/two-factor/verify-totp']) {
-    const result = await call(path, { code: '123456' })
-    assert.deepEqual([result.status, result.body?.code], [403, 'SIGN_IN_METHOD_RETIRED'], path)
-  }
-})
-
-test('the second step of a sign-in still reaches its endpoint', async () => {
-  for (const path of ['/two-factor/verify-otp', '/two-factor/verify-totp']) {
-    const result = await call(path, { code: '123456' }, {})
-    assert.deepEqual([result.status, result.body?.code], [401, 'INVALID_TWO_FACTOR_COOKIE'], path)
+  const closed = ['/sign-up/email', '/sign-in/email', '/request-password-reset', '/reset-password', '/change-password', '/verify-password', '/send-verification-email', '/change-email', '/unlink-account',
+    '/email-otp/send-verification-otp', '/sign-in/email-otp', '/two-factor/enable', '/two-factor/verify-totp', '/passkey/verify-registration', '/passkey/verify-authentication']
+  for (const headers of [{ cookie }, {}] as Record<string, string>[]) {
+    for (const path of closed) assert.equal((await call(path, { email: 'u1@example.test', password: 'password' }, headers)).status, 404, path)
+    for (const provider of ['afdian', 'github']) assert.equal((await call('/sign-in/social', { provider }, headers)).body?.code, 'SIGN_IN_METHOD_RETIRED', provider)
   }
 })
 
-test('changing sign-in methods needs a recent strong authentication', async () => {
+test('linking Afdian needs a recent sign-in at ProfileHub', async () => {
   for (const age of [null, '16 minutes']) {
     await setStrongAuth(age)
-    for (const result of [await link('afdian'), await call('/passkey/delete-passkey', { id: 'missing' }), await call('/two-factor/disable'), await call('/unlink-account', { accountId: 'missing' })]) {
-      assert.deepEqual([result.status, result.body?.code], [403, 'strong_authentication_required'])
-      // The pages recognise the reauthentication case by this word.
-      assert.match(result.body?.message ?? '', /近期/)
-    }
+    const result = await linkAfdian()
+    assert.deepEqual([result.status, result.body?.code], [403, 'strong_authentication_required'])
+    // The pages recognise the reauthentication case by this word.
+    assert.match(result.body?.message ?? '', /近期/)
   }
-  const { rows } = await schema.client.query(`SELECT "twoFactorEnabled" FROM "${schema.name}"."user"`)
-  assert.equal(rows[0].twoFactorEnabled, true)
-
   await setStrongAuth('1 minute')
-  const linked = await link('afdian')
+  const linked = await linkAfdian()
   assert.equal(linked.status, 200, JSON.stringify(linked.body))
-  assert.equal((await link('github')).body?.code, 'SIGN_IN_METHOD_RETIRED')
-  assert.equal((await call('/two-factor/disable')).status, 200)
+})
+
+/** Runs a route inside the request scope that next/headers reads. */
+async function inRequest<T>(route: string, handler: () => Promise<T>): Promise<T> {
+  const { workAsyncStorage } = (await import('next/dist/server/app-render/work-async-storage.external.js')).default
+  const { workUnitAsyncStorage } = (await import('next/dist/server/app-render/work-unit-async-storage.external.js')).default
+  return workAsyncStorage.run({ route } as never, () =>
+    workUnitAsyncStorage.run({ type: 'request', phase: 'action', headers: new Headers({ cookie, origin: ORIGIN }) } as never, handler))
+}
+
+test('only the Afdian link can be removed, after a recent sign-in', async () => {
+  await schema.client.query(`INSERT INTO "${schema.name}"."user" (id, name, email) VALUES ('u2', 'Other', 'u2@example.test')`)
+  const { DELETE } = await import('../../app/api/account/identities/[id]/route.ts')
+  await schema.client.query(`INSERT INTO "${schema.name}"."account" (id, "accountId", "providerId", "userId") VALUES ('hub', 'sub', 'profilehub', 'u1'), ('afd', '1', 'afdian', 'u1'), ('other', '2', 'afdian', 'u2')`)
+  const unlink = (id: string) => inRequest('/api/account/identities/[id]', async () => (await DELETE(new Request(ORIGIN), { params: Promise.resolve({ id }) })).status)
+  assert.equal(await unlink('afd'), 403)
+  await setStrongAuth('1 minute')
+  assert.deepEqual([await unlink('hub'), await unlink('other'), await unlink('afd')], [404, 404, 200])
+  const { rows } = await schema.client.query(`SELECT id FROM "${schema.name}"."account" ORDER BY id`)
+  assert.deepEqual(rows.map((row) => row.id), ['hub', 'other'])
 })
 
 test('buying through Afdian asks for reauthentication before the first link', async () => {
-  const { workAsyncStorage } = (await import('next/dist/server/app-render/work-async-storage.external.js')).default
-  const { workUnitAsyncStorage } = (await import('next/dist/server/app-render/work-unit-async-storage.external.js')).default
   const { GET } = await import('../../app/api/afadian/purchase/route.ts')
-  // Runs the route inside the request scope that next/headers reads.
   const purchase = async () => {
-    const response = await workAsyncStorage.run({ route: '/api/afadian/purchase' } as never, () =>
-      workUnitAsyncStorage.run({ type: 'request', phase: 'action', headers: new Headers({ cookie, origin: ORIGIN }) } as never, () =>
-        GET(new Request(`${ORIGIN}/api/afadian/purchase`))))
+    const response = await inRequest('/api/afadian/purchase', () => GET(new Request(`${ORIGIN}/api/afadian/purchase`)))
     return new URL(response.headers.get('location')!)
   }
 

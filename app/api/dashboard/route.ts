@@ -7,7 +7,6 @@ import { withRequestDatabase } from '@/lib/db'
 import { account, apiUsage, creditGrants, planEntitlements, projects, providerOfferMappings, skus, subscriptionPlans, user } from '@/lib/db/schema'
 import { AFDIAN_PROVIDER_ID, isAfdianOAuthConfigured } from '@/lib/afdian-oauth'
 import { afdianCheckoutUrl } from '@/lib/afdian-commerce'
-import { getProfileHubOAuthConfig, PROFILEHUB_PROVIDER_ID } from '@/lib/profilehub-oauth'
 import { readDefaultPlans, readHeldPlans } from '@/lib/plan-policies'
 import { countEffectivePlanSubscribers } from '@/lib/plan-subscriber-counts'
 import { usagePeriodKeys } from '@/lib/usage-periods'
@@ -113,7 +112,6 @@ export async function GET() {
       activeBenefits: (benefits?.count ?? 0) + (creditBenefits?.count ?? 0),
       creditsRemaining: creditBalance?.total ?? 0,
       afdian: { linked: isLinked(AFDIAN_PROVIDER_ID), oauthConfigured: isAfdianOAuthConfigured() },
-      profileHubLinkRequired: getProfileHubOAuthConfig() !== null && !isLinked(PROFILEHUB_PROVIDER_ID),
       plans: planRows,
     })
   })

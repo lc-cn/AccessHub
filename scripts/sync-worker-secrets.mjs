@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util'
 const CONFIG = new URL('../wrangler.jsonc', import.meta.url)
 const OPTIONAL = ['AFDIAN_OAUTH_CLIENT_ID', 'AFDIAN_OAUTH_CLIENT_SECRET', 'GATEWAY_IDENTITY_SERVICES', 'GATEWAY_MAX_BODY_BYTES']
 // The Node deployment may leave these to defaults or to the build. The Worker already has values.
-const KEEP_WHEN_ABSENT = ['FRESH_SESSION_MAX_AGE_MINUTES', 'NEXT_PUBLIC_AFDIAN_URL', 'SMTP_PORT', 'SMTP_SECURE']
+const KEEP_WHEN_ABSENT = ['FRESH_SESSION_MAX_AGE_MINUTES', 'NEXT_PUBLIC_AFDIAN_URL']
 
 export function requiredSecrets(jsonc = readFileSync(CONFIG, 'utf8')) {
   return JSON.parse(jsonc.replace(/^\s*\/\/.*$/gm, '')).secrets.required
@@ -57,7 +57,6 @@ export function planSecrets(source, { keepDatabase = false, required = requiredS
   const problems = absent.filter((name) => !kept.includes(name)).map((name) => `${name} is missing`)
   const database = secrets.DATABASE_URL ? describeDatabase(secrets.DATABASE_URL) : {}
   if (database.problem) problems.push(database.problem)
-  if (secrets.SMTP_HOST && !/(^|\.)(resend|mailjet)\.com$/i.test(secrets.SMTP_HOST)) problems.push('SMTP_HOST must be Resend or Mailjet: the Worker sends mail through their HTTPS API')
   if (source.PRIVATE_SERVICES) problems.push('PRIVATE_SERVICES is set: a Worker cannot reach a private network, so move those services first')
   return { secrets, kept, problems, database: database.label }
 }

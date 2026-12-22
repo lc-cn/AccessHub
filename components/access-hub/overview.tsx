@@ -1,6 +1,5 @@
 import Link from 'next/link'
 import { Activity, ArrowRight, Check, Clock3, Coins, Copy, ExternalLink, Settings2, Ticket, Users } from 'lucide-react'
-import { ProfileHubLinkNotice } from '@/components/account/profilehub-link-notice'
 import type { Tone } from '@/components/shell/page-heading'
 import type { DashboardData, DashboardPlan, HeldProjectPlan } from './types'
 import { groupPlansByScope, planAction, planLabel, type PlanAction } from '@/lib/plan-tier'
@@ -24,7 +23,6 @@ export function Overview({ dashboard, loading, copied, onCopyId, onNavigate }: P
   const expiresAt = plan?.expiresAt ? new Intl.DateTimeFormat('zh-CN').format(new Date(plan.expiresAt)) : '长期有效'
 
   return <div className="space-y-7">
-    {dashboard?.profileHubLinkRequired && <ProfileHubLinkNotice/>}
     <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
       <Metric tone="jade" icon={<Users size={18}/>} label="当前订阅计划" value={loading ? '读取中…' : plan?.planName || '—'} detail={plan ? expiresAt : '正在读取策略'}/>
       <Metric tone="coral" icon={<Activity size={18}/>} label="今日 API 调用" value={loading ? '—' : usage.daily.toLocaleString()} detail={limitLabel(plan?.dailyLimit, '每日')}/>
