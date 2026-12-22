@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm'
+import { shownRole } from '@/lib/admin-role'
 import { db } from '@/lib/db'
 import { AFDIAN_PROVIDER_ID } from '@/lib/afdian-oauth'
 import {
@@ -30,7 +31,7 @@ export async function getAccountProfile(userId: string) {
     email: user.email,
     emailVerified: user.emailVerified,
     image: user.image,
-    role: user.role,
+    role: shownRole(),
     twoFactorEnabled: user.twoFactorEnabled,
     createdAt: user.createdAt,
   }).from(user).where(eq(user.id, userId)).limit(1)

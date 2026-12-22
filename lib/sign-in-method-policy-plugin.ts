@@ -20,6 +20,9 @@ export const CLOSED_AUTH_PATHS = [
 /** Second-factor steps of a sign-in. With a session they would enrol the factor instead. */
 const SIGNED_OUT_ONLY_PATHS = new Set(['/two-factor/send-otp', '/two-factor/verify-otp', '/two-factor/verify-totp'])
 
+/** Where Better Auth also takes tokens straight from the request instead of the ProfileHub callback. */
+const PROVIDER_TOKEN_PATHS = new Set(['/sign-in/social', '/link-social'])
+
 /** Changes to how an account is signed in to; these need a recent strong authentication. */
 const STRONG_SESSION_PATHS = new Set(['/link-social', '/unlink-account', '/passkey/delete-passkey', '/two-factor/disable'])
 
@@ -33,9 +36,13 @@ export function signInMethodPolicyPlugin({ requireStrongSession }: Options) {
     hooks: {
       before: [{
         matcher(context: { path?: string }) {
-          return SIGNED_OUT_ONLY_PATHS.has(context.path ?? '') || STRONG_SESSION_PATHS.has(context.path ?? '')
+          return SIGNED_OUT_ONLY_PATHS.has(context.path ?? '') || PROVIDER_TOKEN_PATHS.has(context.path ?? '') || STRONG_SESSION_PATHS.has(context.path ?? '')
         },
         handler: createAuthMiddleware(async (ctx) => {
+          if (PROVIDER_TOKEN_PATHS.has(ctx.path) && ctx.body?.provider === PROFILEHUB_PROVIDER_ID && ctx.body.idToken) {
+            throw new APIError('FORBIDDEN', { code: 'PROVIDER_TOKEN_REFUSED', message: '请通过 ProfileHub 登录页面登录。' })
+          }
+          if (ctx.path === '/sign-in/social') return
           const current = await getSessionFromCtx(ctx)
           // Without a session the endpoints do their own checks.
           if (!current) return

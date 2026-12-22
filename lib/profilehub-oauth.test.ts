@@ -57,3 +57,10 @@ test('ProfileHub fetch router only sends issuer requests through the service bin
   assert.deepEqual(bound, ['https://profile.l2cl.link/oauth/token'])
   assert.deepEqual(fallback, ['https://example.com/data'])
 })
+
+test('asks for roles only when a ProfileHub role decides who is an administrator', () => {
+  const env = { PROFILEHUB_ISSUER_URL: 'https://profile.example', PROFILEHUB_CLIENT_ID: 'id', PROFILEHUB_CLIENT_SECRET: 'secret' }
+  assert.equal(getProfileHubOAuthConfig(env)?.scopes?.includes('permissions'), false)
+  assert.equal(getProfileHubOAuthConfig({ ...env, PROFILEHUB_ADMIN_ROLE: ' ' })?.scopes?.includes('permissions'), false)
+  assert.equal(getProfileHubOAuthConfig({ ...env, PROFILEHUB_ADMIN_ROLE: 'admin' })?.scopes?.includes('permissions'), true)
+})

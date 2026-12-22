@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, getTableColumns, or, sql, type SQL } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
+import { shownRole } from '@/lib/admin-role'
 import type { db } from '@/lib/db'
 import { activityLogs, orders, payments, projects, providerEvents, redeemCodes, skus, subscriptionPlans, subscriptions, user } from '@/lib/db/schema'
 
@@ -67,7 +68,7 @@ const byStatus = (column: SQL | AnyPgColumn, status: string, groups: Record<stri
   !status ? undefined : Object.hasOwn(groups, status) ? or(...groups[status].map((member) => sql`${column} = ${member}`)) : sql`${column} = ${status}`
 
 /** A suspended user keeps the role, so the role and the suspension can both be filtered. */
-const userState = sql<string>`${user.role} || case when ${user.suspendedAt} is null then '' else ':suspended' end`
+const userState = () => sql<string>`${shownRole()} || case when ${user.suspendedAt} is null then '' else ':suspended' end`
 const userGroups = { admin: ['admin', 'admin:suspended'], user: ['user', 'user:suspended'], suspended: ['admin:suspended', 'user:suspended'] }
 const orderGroups = { attention: ['failed', 'unknown'] }
 
@@ -75,9 +76,12 @@ const readers = {
   users: (db: Database, query: AdminListQuery) => {
     const matches = contains(query.q, user.name, user.email, user.id)
     return readPage(query,
-      () => db.select({ status: userState, count }).from(user).where(matches).groupBy(userState),
-      (limit, offset) => db.select({ id: user.id, name: user.name, email: user.email, image: user.image, role: user.role, suspendedAt: user.suspendedAt, createdAt: user.createdAt }).from(user)
-        .where(and(matches, byStatus(userState, query.status, userGroups))).orderBy(...orderBy(query.sort, { createdAt: user.createdAt, name: user.name }, user.id)).limit(limit).offset(offset),
+      () => {
+        const states = db.select({ status: userState().as('status') }).from(user).where(matches).as('states')
+        return db.select({ status: states.status, count }).from(states).groupBy(states.status)
+      },
+      (limit, offset) => db.select({ id: user.id, name: user.name, email: user.email, image: user.image, role: shownRole(), suspendedAt: user.suspendedAt, createdAt: user.createdAt }).from(user)
+        .where(and(matches, byStatus(userState(), query.status, userGroups))).orderBy(...orderBy(query.sort, { createdAt: user.createdAt, name: user.name }, user.id)).limit(limit).offset(offset),
       userGroups)
   },
   subscriptions: (db: Database, query: AdminListQuery) => {
