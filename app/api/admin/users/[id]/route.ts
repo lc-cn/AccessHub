@@ -15,7 +15,7 @@ export async function GET(_request: Request, context: Context) {
     return await withRequestDatabase(async (db) => {
       const [[profile], identities, passkeys, activeSessions, [totp], [summary], entitlements, credits, keys, subscriptionRows, orderRows, recentCalls, plans] = await Promise.all([
         db.select({ id: user.id, name: user.name, email: user.email, emailVerified: user.emailVerified, image: user.image, role: user.role, twoFactorEnabled: user.twoFactorEnabled, suspendedAt: user.suspendedAt, createdAt: user.createdAt, updatedAt: user.updatedAt }).from(user).where(eq(user.id, userId)).limit(1),
-        db.select({ id: account.id, provider: account.providerId, hasPassword: sql<boolean>`${account.password} is not null`.mapWith(Boolean), createdAt: account.createdAt }).from(account).where(eq(account.userId, userId)).orderBy(account.createdAt),
+        db.select({ id: account.id, provider: account.providerId, disabledAt: account.disabledAt, hasPassword: sql<boolean>`${account.password} is not null`.mapWith(Boolean), createdAt: account.createdAt }).from(account).where(eq(account.userId, userId)).orderBy(account.createdAt),
         db.select({ id: passkey.id }).from(passkey).where(eq(passkey.userId, userId)),
         db.select({ id: session.id }).from(session).where(and(eq(session.userId, userId), gt(session.expiresAt, now))),
         db.select({ verified: twoFactor.verified }).from(twoFactor).where(eq(twoFactor.userId, userId)).limit(1),

@@ -72,7 +72,7 @@ test('the second step of a sign-in still reaches its endpoint', async () => {
 test('changing sign-in methods needs a recent strong authentication', async () => {
   for (const age of [null, '16 minutes']) {
     await setStrongAuth(age)
-    for (const result of [await link('afdian'), await call('/passkey/delete-passkey', { id: 'missing' }), await call('/two-factor/disable')]) {
+    for (const result of [await link('afdian'), await call('/passkey/delete-passkey', { id: 'missing' }), await call('/two-factor/disable'), await call('/unlink-account', { accountId: 'missing' })]) {
       assert.deepEqual([result.status, result.body?.code], [403, 'strong_authentication_required'])
       // The pages recognise the reauthentication case by this word.
       assert.match(result.body?.message ?? '', /近期/)

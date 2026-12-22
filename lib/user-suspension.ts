@@ -1,20 +1,34 @@
 import { randomUUID } from 'node:crypto'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import type { db as Database } from './db/index.ts'
 import { activityLogs, user } from './db/schema.ts'
 
 type Executor = Pick<typeof Database, 'select'>
 
-/** The user may still sign in: whether an account exists and can sign in is decided by ProfileHub. */
-export class UserSuspendedError extends Error {
-  constructor() { super('你的 API 调用和兑换已被管理员暂停，如有疑问请联系管理员。') }
+/** Two independent states: an administrator paused the user here, or ProfileHub disabled the account. Neither lifts the other. */
+export const suspensionState = {
+  suspendedAt: user.suspendedAt,
+  // Written out: Drizzle drops table names from columns in queries without a join.
+  accountDisabled: sql<boolean>`exists (select 1 from "account" "linked" where "linked"."userId" = "user"."id" and "linked"."disabledAt" is not null)`,
 }
 
-export const USER_SUSPENDED_CODE = 'user_suspended'
+export class UserSuspendedError extends Error {
+  readonly code: 'user_suspended' | 'account_disabled'
+
+  constructor(code: UserSuspendedError['code']) {
+    super(code === 'account_disabled' ? '账号已在 ProfileHub 停用。恢复后，请使用 ProfileHub 重新登录。' : '你的 API 调用和兑换已被管理员暂停，如有疑问请联系管理员。')
+    this.code = code
+  }
+}
+
+export function rejectSuspended(state: { suspendedAt: Date | null; accountDisabled: boolean } | undefined) {
+  if (state?.accountDisabled) throw new UserSuspendedError('account_disabled')
+  if (state?.suspendedAt) throw new UserSuspendedError('user_suspended')
+}
 
 export async function assertNotSuspended(executor: Executor, userId: string) {
-  const [owner] = await executor.select({ suspendedAt: user.suspendedAt }).from(user).where(eq(user.id, userId)).limit(1)
-  if (owner?.suspendedAt) throw new UserSuspendedError()
+  const [owner] = await executor.select(suspensionState).from(user).where(eq(user.id, userId)).limit(1)
+  rejectSuspended(owner)
 }
 
 export function parseSuspensionInput(input: Record<string, unknown>): { ok: true; value: { suspended: boolean; reason: string } } | { ok: false; error: string } {

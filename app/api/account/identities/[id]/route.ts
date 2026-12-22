@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { headers } from 'next/headers'
+import { APIError } from 'better-auth/api'
 import { eq } from 'drizzle-orm'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
@@ -8,6 +9,7 @@ import { requireSession } from '@/lib/account'
 import { AccountError } from '@/lib/account/errors'
 import { requireStrongSession } from '@/lib/account/strong-session'
 import { recordSecurityEventBestEffort } from '@/lib/account/security-events'
+import { PROFILEHUB_IDENTITY_REQUIRED } from '@/lib/sign-in-method-policy-plugin'
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -25,6 +27,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     return NextResponse.json({ ok: true })
   } catch (error) {
     if (error instanceof AccountError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status })
+    if (error instanceof APIError && error.body?.code === PROFILEHUB_IDENTITY_REQUIRED) return NextResponse.json({ error: error.body.message, code: error.body.code }, { status: 403 })
     const message = error instanceof Error && /last account|last identity|unlink last/i.test(error.message) ? '至少需要保留一种登录方式。' : '解除绑定失败，请确认登录会话仍然有效。'
     return NextResponse.json({ error: message }, { status: 400 })
   }
