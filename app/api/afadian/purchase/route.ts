@@ -1,3 +1,4 @@
+import { isAPIError } from 'better-auth/api'
 import { and, eq } from 'drizzle-orm'
 import { headers } from 'next/headers'
 import { NextResponse } from 'next/server'
@@ -23,15 +24,24 @@ export async function GET(request: Request) {
   )).limit(1)
   if (linked || !isAfdianOAuthConfigured()) return NextResponse.redirect(purchaseUrl)
 
-  const result = await auth.api.linkSocialAccount({
-    headers: await headers(),
-    body: {
-      provider: AFDIAN_PROVIDER_ID,
-      callbackURL: '/api/afadian/purchase/continue',
-      errorCallbackURL: '/?afdian=link-failed',
-      disableRedirect: true,
-    },
-  })
+  let result
+  try {
+    result = await auth.api.linkSocialAccount({
+      headers: await headers(),
+      body: {
+        provider: AFDIAN_PROVIDER_ID,
+        callbackURL: '/api/afadian/purchase/continue',
+        errorCallbackURL: '/?afdian=link-failed',
+        disableRedirect: true,
+      },
+    })
+  } catch (error) {
+    // Linking adds a way to sign in, so it asks for a recent strong authentication first.
+    if (!isAPIError(error) || error.body?.code !== 'strong_authentication_required') throw error
+    const reauthenticateUrl = new URL('/reauthenticate', request.url)
+    reauthenticateUrl.searchParams.set('next', '/api/afadian/purchase')
+    return NextResponse.redirect(reauthenticateUrl)
+  }
   if (!result.url) return NextResponse.redirect(new URL('/?afdian=link-failed', request.url))
   return NextResponse.redirect(result.url)
 }
