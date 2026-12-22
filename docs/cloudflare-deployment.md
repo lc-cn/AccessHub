@@ -177,9 +177,11 @@ secrets section, not in Workers Builds or GitHub.
 
 ## 7. Cut over the production domain
 
-`wrangler.jsonc` declares `l2cl.link` and `www.l2cl.link` as custom domains.
-Workers Builds has no terminal to ask in, so Wrangler replaces the existing DNS
-records for these names. **Merging that configuration to `master` is the cutover.**
+`wrangler.jsonc` declares Worker routes for `l2cl.link/*` and `www.l2cl.link/*`.
+Both hostnames keep their existing proxied DNS records, and the Worker answers
+before a request reaches the previous host. **Merging that configuration to
+`master` is the cutover.** The records must stay proxied; an unproxied record
+bypasses the Worker.
 
 Before merging:
 
