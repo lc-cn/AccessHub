@@ -5,7 +5,7 @@ AccessHub runs on Cloudflare Workers through vinext. The migration keeps the exi
 - `http`: call a public HTTPS origin.
 - `worker_binding`: call another Worker through a private Service Binding, without public DNS or an Internet round trip.
 
-Keep the Vercel deployment serving production traffic until the Worker preview has passed the checks below.
+Production is moving back here from the Oracle host. Section 7 describes the cutover.
 
 ## 1. Authenticate Wrangler
 
@@ -177,13 +177,39 @@ secrets section, not in Workers Builds or GitHub.
 
 ## 7. Cut over the production domain
 
-After preview acceptance:
+`wrangler.jsonc` declares `l2cl.link` and `www.l2cl.link` as custom domains.
+Workers Builds has no terminal to ask in, so Wrangler replaces the existing DNS
+records for these names. **Merging that configuration to `master` is the cutover.**
 
-1. Attach the production custom domain to the `accesshub` Worker.
-2. Set `BETTER_AUTH_URL` to the final canonical HTTPS origin.
-3. Update the GitHub and Afdian OAuth callback URLs to that origin.
-4. Update the Afdian order webhook URL and run a real low-value fulfillment test.
-5. Move DNS traffic, monitor Worker logs and PostgreSQL connections, then retire the Vercel deployment only after a rollback window.
+Before merging:
+
+1. Copy the settings of the running Node deployment to the Worker. Sessions,
+   two-factor secrets and stored upstream credentials only stay valid if
+   `BETTER_AUTH_SECRET` and `SERVICE_CREDENTIALS_KEY` are identical, and Commerce
+   commands need the same `COMMERCE_INTERNAL_SECRET`. The script prints names only:
+
+   ```bash
+   ssh <HOST> 'sudo cat /etc/accesshub/web.env' | node scripts/sync-worker-secrets.mjs --dry-run
+   ssh <HOST> 'sudo cat /etc/accesshub/web.env' | node scripts/sync-worker-secrets.mjs
+   ```
+
+2. Compare the database it prints with `pnpm exec wrangler hyperdrive get <ID>`.
+   They must be the same database, with migrations applied through `0023`.
+3. Open `/api/health` and `/login` on the Worker's `workers.dev` address.
+4. Write down the current DNS records of both hostnames for rollback.
+
+After merging, wait for both Workers Builds checks, then:
+
+1. `https://l2cl.link/api/health` returns `200`; `www.l2cl.link` redirects to it.
+2. Sign in with ProfileHub, load `/dashboard`, and request one email code.
+3. Call one QQSign API. The `QQSIGN` binding uses the existing `qsign` Worker. Its
+   sessions are separate from the native process, so clients may need to
+   `/register` again.
+4. Confirm `commerce.subscription_reconciliation.completed` in the Commerce log
+   within 15 minutes.
+
+The callback and webhook URLs do not change. For rollback and for retiring the
+previous host, see [oracle-deployment.md](./oracle-deployment.md).
 
 Production CI/CD and incident handling are documented in [operations-runbook.md](operations-runbook.md). The application still includes Vercel Analytics for migration compatibility. It is not part of the Cloudflare transport path; replace it with Cloudflare Web Analytics after cutover if production analytics are required.
 
