@@ -3,6 +3,7 @@ import { and, eq, inArray, lt, lte, or, sql } from 'drizzle-orm'
 import { afdianItemCount, resolveAfdianOrderGrants, resolveAfdianWebhookOffer, type AfdianOfferMapping } from '@/lib/afadian-benefits'
 import { buildRedemptionMessage, messageDeliveryAction, orderDurationMonths, type AfdianMessageStatus } from '@/lib/afdian-commerce'
 import { sendAfdianPrivateMessage } from '@/lib/afdian-messenger'
+import { queryAfdianOrder } from '@/lib/afdian-orders'
 import { parseAfdianWebhook, type AfdianOrderPayload, type ParsedAfdianWebhook } from '@/lib/afdian-webhook'
 import { nextRetryAt, outboxDeduplicationKey } from '@/lib/commerce-events'
 import { db } from '@/lib/db'
@@ -51,7 +52,8 @@ export async function recordAfdianProviderEvent(rawPayload: string, parsed: Extr
       updatedAt: now,
     }).onConflictDoUpdate({
       target: [providerEvents.providerId, providerEvents.externalEventId, providerEvents.type],
-      set: { rawPayload, updatedAt: now },
+      // Not `updatedAt`: a repeated callback is no progress and must not delay a retry.
+      set: { rawPayload },
     }).returning({ id: providerEvents.id, status: providerEvents.status })
 
     if (parsed.outcome === 'probe') return { providerEventId: providerEvent.id, outboxEventId: null, probe: true }
@@ -172,7 +174,40 @@ function orderIdentity(order: AfdianOrderPayload) {
   return { outTradeNo, afdianPlanId, afdianUserId, months, skuDetails, skuIds }
 }
 
-export async function fulfillAfdianProviderEvent(providerEventId: string) {
+// Longer than the whole retry schedule of the order workflow, so the periodic
+// retry only takes over once the workflow has given up.
+export const ORDER_RETRY_DELAY_MS = 20 * 60_000
+export const ORDER_RETRY_WINDOW_MS = 7 * 24 * 60 * 60_000
+
+export type FulfillmentDependencies = { queryOrder?: typeof queryAfdianOrder }
+
+export async function fulfillAfdianProviderEvent(providerEventId: string, dependencies: FulfillmentDependencies = {}) {
+  try {
+    return await fulfillVerifiedOrder(providerEventId, dependencies.queryOrder ?? queryAfdianOrder)
+  } catch (error) {
+    const retryable = error instanceof CommerceCommandError ? error.retryable : true
+    const message = error instanceof CommerceCommandError ? error.message : 'order fulfillment failed unexpectedly'
+    const now = new Date()
+    const retryAt = new Date(now.getTime() + ORDER_RETRY_DELAY_MS).toISOString()
+    const oldest = new Date(now.getTime() - ORDER_RETRY_WINDOW_MS).toISOString()
+    await db.update(providerEvents).set({
+      status: 'failed',
+      error: message.slice(0, 500),
+      nextAttemptAt: retryable ? sql`CASE WHEN ${providerEvents.createdAt} > ${oldest}::timestamp THEN ${retryAt}::timestamp END` : null,
+      updatedAt: now,
+    }).where(and(eq(providerEvents.id, providerEventId), eq(providerEvents.status, 'processing'))).catch(() => {})
+    throw error
+  }
+}
+
+async function completeFulfilledOrder(executor: typeof db | Transaction, providerEventId: string, order: { id: string; termMonths: number }) {
+  const codes = await executor.select({ code: redeemCodes.code }).from(redeemCodes).where(eq(redeemCodes.orderId, order.id))
+  const now = new Date()
+  await executor.update(providerEvents).set({ status: 'processed', processedAt: now, nextAttemptAt: null, error: null, updatedAt: now }).where(eq(providerEvents.id, providerEventId))
+  return { providerEventId, orderId: order.id, duplicate: true, codeCount: codes.length, months: order.termMonths }
+}
+
+async function fulfillVerifiedOrder(providerEventId: string, queryOrder: typeof queryAfdianOrder) {
   const [providerEvent] = await db.select().from(providerEvents).where(and(
     eq(providerEvents.id, providerEventId),
     eq(providerEvents.providerId, 'psp-afdian'),
@@ -181,7 +216,6 @@ export async function fulfillAfdianProviderEvent(providerEventId: string) {
 
   const parsed = parseAfdianWebhook(providerEvent.rawPayload)
   if (parsed.outcome !== 'paid') throw new CommerceCommandError(`provider event is not a fulfillable order: ${parsed.outcome}`, false)
-  const identity = orderIdentity(parsed.order)
   const workflowInstanceId = `order-${providerEvent.id}`
   const startedAt = new Date()
   await db.update(providerEvents).set({
@@ -192,6 +226,20 @@ export async function fulfillAfdianProviderEvent(providerEventId: string) {
     error: null,
     updatedAt: startedAt,
   }).where(and(eq(providerEvents.id, providerEvent.id), inArray(providerEvents.status, ['received', 'queued', 'processing', 'workflow_started', 'failed'])))
+
+  const [fulfilledOrder] = await db.select({ id: orders.id, termMonths: orders.termMonths }).from(orders).where(and(
+    eq(orders.providerId, 'psp-afdian'),
+    eq(orders.externalOrderId, parsed.outTradeNo),
+  )).limit(1)
+  if (fulfilledOrder) return completeFulfilledOrder(db, providerEvent.id, fulfilledOrder)
+
+  // The callback only says that an order may exist. Who paid, how much and for
+  // what is always taken from Afdian's own answer.
+  const lookup = await queryOrder(parsed.outTradeNo)
+  if (lookup.outcome !== 'paid') throw new CommerceCommandError(lookup.error, true)
+  const { order } = lookup.paid
+  const identity = orderIdentity(order)
+  const amount = String(order.total_amount ?? '').trim()
 
   const storedMappings = await db.select({
     externalOfferType: providerOfferMappings.externalOfferType,
@@ -222,7 +270,7 @@ export async function fulfillAfdianProviderEvent(providerEventId: string) {
   const resolution = resolveAfdianWebhookOffer(offerMappings, identity)
   if (resolution.outcome !== 'mapped') {
     const error = resolution.outcome === 'probe' ? 'probe event cannot be fulfilled' : 'no valid Afdian offer mapping for this plan or sku'
-    await db.update(providerEvents).set({ status: resolution.outcome === 'probe' ? 'ignored' : 'failed', error, processedAt: new Date(), updatedAt: new Date() }).where(eq(providerEvents.id, providerEvent.id))
+    await db.update(providerEvents).set({ status: resolution.outcome === 'probe' ? 'ignored' : 'failed', error, nextAttemptAt: null, processedAt: new Date(), updatedAt: new Date() }).where(eq(providerEvents.id, providerEvent.id))
     throw new CommerceCommandError(error, false)
   }
 
@@ -237,11 +285,7 @@ export async function fulfillAfdianProviderEvent(providerEventId: string) {
       eq(orders.providerId, 'psp-afdian'),
       eq(orders.externalOrderId, identity.outTradeNo),
     )).limit(1)
-    if (existing) {
-      const existingCodes = await tx.select({ code: redeemCodes.code }).from(redeemCodes).where(eq(redeemCodes.orderId, existing.id))
-      await tx.update(providerEvents).set({ status: 'processed', processedAt: new Date(), error: null, updatedAt: new Date() }).where(eq(providerEvents.id, providerEvent.id))
-      return { providerEventId, orderId: existing.id, duplicate: true, codeCount: existingCodes.length, months: existing.termMonths }
-    }
+    if (existing) return completeFulfilledOrder(tx, providerEvent.id, existing)
 
     const planIds = [...new Set(grants.flatMap(({ benefit }) => benefit.kind === 'plan' ? [benefit.planId!] : []))]
     if (planIds.length) {
@@ -279,16 +323,16 @@ export async function fulfillAfdianProviderEvent(providerEventId: string) {
       externalOrderId: identity.outTradeNo,
       externalCustomerId: identity.afdianUserId,
       externalOfferId: identity.afdianPlanId,
-      externalOfferTitle: String(parsed.order.plan_title || parsed.order.title || '').trim(),
+      externalOfferTitle: String(order.plan_title || order.title || '').trim(),
       userId: linkedAccount?.userId || null,
       skuId: codes[0].skuId,
       status: 'paid',
       termMonths: identity.months,
-      amount: String(parsed.order.total_amount || '').trim(),
+      amount,
       currency: 'CNY',
       deliveryStatus: 'pending',
     })
-    await tx.insert(payments).values({ id: randomUUID(), orderId, providerId: 'psp-afdian', externalPaymentId: identity.outTradeNo, status: 'succeeded', amount: String(parsed.order.total_amount || '').trim(), currency: 'CNY', paidAt: new Date() })
+    await tx.insert(payments).values({ id: randomUUID(), orderId, providerId: 'psp-afdian', externalPaymentId: identity.outTradeNo, status: 'succeeded', amount, currency: 'CNY', paidAt: new Date() })
     const planCodes = codes.flatMap(({ skuId, row }) => row.subscriptionId && row.planId ? [{ id: row.subscriptionId, planId: row.planId, skuId }] : [])
     if (planCodes.length) {
       await tx.insert(subscriptions).values(planCodes.map((item) => ({ ...item, userId: linkedAccount?.userId || null, providerId: 'psp-afdian', status: 'pending_activation' })))
@@ -297,7 +341,7 @@ export async function fulfillAfdianProviderEvent(providerEventId: string) {
     // Codes reference both the order and their subscription, so they go last.
     await tx.insert(redeemCodes).values(values)
     const completedAt = new Date()
-    await tx.update(providerEvents).set({ status: 'processed', processedAt: completedAt, error: null, updatedAt: completedAt }).where(eq(providerEvents.id, providerEvent.id))
+    await tx.update(providerEvents).set({ status: 'processed', processedAt: completedAt, nextAttemptAt: null, error: null, updatedAt: completedAt }).where(eq(providerEvents.id, providerEvent.id))
     await tx.insert(activityLogs).values({ id: randomUUID(), action: 'order.received', resourceType: 'order', resourceId: orderId, detail: `afdian:${identity.outTradeNo}${unmappedSkuIds.length ? `；未配置映射、未发放的 SKU：${unmappedSkuIds.join('、')}` : ''}` })
     return { providerEventId, orderId, duplicate: false, codeCount: values.length, months: identity.months }
   })

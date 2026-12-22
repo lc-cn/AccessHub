@@ -69,3 +69,21 @@ known-good Worker version. Roll back the main and Commerce Workers independently
 Database migrations are forward-only: fix data and deploy a corrective migration;
 do not drop a newly added integrity constraint during an incident unless it is
 proven to reject valid production writes.
+
+## Afdian orders
+
+An order callback only starts the process. AccessHub then reads the order from
+Afdian's `query-order` API and uses that answer for the buyer, amount, months and
+products. This needs `AFDIAN_USER_ID` and `AFDIAN_ADMIN_TOKEN`, the same
+credentials that send redemption messages.
+
+An order that cannot be confirmed grants nothing. Its event shows `failed` with
+the reason. For 7 days after it was received, the 15-minute Commerce schedule
+retries it, together with orders interrupted while `processing` and private
+messages that definitely failed. A message with an `unknown` outcome is never
+sent again automatically.
+
+Older orders, and orders that failed because a product had no mapping, need an
+administrator: fix the cause, then choose 重新处理 on the event under 爱发电事件. This
+checks the order with Afdian again and cannot grant it twice. Prefer it to
+replaying a dead letter, which can be done only once.
