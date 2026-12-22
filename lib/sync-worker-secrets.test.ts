@@ -26,7 +26,7 @@ test('only declared settings are copied and gaps are reported', () => {
 
 test('an unusable database address stops the copy without revealing the password', () => {
   const script = fileURLToPath(new URL('../scripts/sync-worker-secrets.mjs', import.meta.url))
-  for (const url of ['postgresql://u:hunter2#/x@db.example.com:5432/app', 'postgresql://u:hunter2@db.example.com:bad/app', 'hunter2', 'postgresql://u:hunter2@127.0.0.1/app', 'postgresql://u:hunter2@10.0.0.5/app', 'postgresql://u:hunter2@[::1]/app', 'postgresql://u:hunter2@postgres/app']) {
+  for (const url of ['postgresql://u:hunter2#/x@db.example.com:5432/app', 'postgresql://u:hunter2@db.example.com:bad/app', 'hunter2', 'postgresql://postgres.ref:12/hunter2@db.example.com/app', 'postgresql://u:hunter2@127.0.0.1/app', 'postgresql://u:hunter2@10.0.0.5/app', 'postgresql://u:hunter2@[::1]/app', 'postgresql://u:hunter2@postgres/app']) {
     const result = spawnSync(process.execPath, [script, '--dry-run'], { input: `DATABASE_URL=${url}\n`, encoding: 'utf8' })
     assert.equal(result.status, 1, url)
     assert.match(result.stderr, /DATABASE_URL (has an invalid format|points to a local)/)

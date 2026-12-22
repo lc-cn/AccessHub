@@ -35,7 +35,8 @@ export function describeDatabase(value) {
   let url
   try { url = new URL(value) } catch { return { problem: 'DATABASE_URL has an invalid format' } }
   const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase()
-  if (!/^postgres(ql)?:$/.test(url.protocol) || !host) return { problem: 'DATABASE_URL has an invalid format' }
+  // An unencoded "/" in the password can end the host early and leave the rest in the path.
+  if (!/^postgres(ql)?:$/.test(url.protocol) || !host || /@/.test(url.pathname)) return { problem: 'DATABASE_URL has an invalid format' }
   const local = !/[.:]/.test(host) || /\.(local|internal|localhost)$/.test(host)
     || /^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(host) || /^(::|f[cd]|fe80)/.test(host)
   if (local) return { problem: 'DATABASE_URL points to a local or private address that a Worker cannot reach' }
