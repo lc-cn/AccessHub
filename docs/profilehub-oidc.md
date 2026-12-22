@@ -51,6 +51,19 @@ L2CL_PATH=/Users/liuchunlang/l2cl pnpm run test:oauth
 
 Better Auth 1.7.4 的刷新接口按账户记录的 accountId 选择账号，不接受只传 providerId。
 
+## 停用账号的通知
+
+账号在 ProfileHub 停用或删除时，ProfileHub 会通知 AccessHub（OIDC Back-Channel Logout）。在 ProfileHub 的应用接入页，把“停用通知地址”填为 `https://l2cl.link/api/auth-events/backchannel-logout`。部署了接收接口之后再填写。
+
+收到通知后：
+
+- 该用户的登录会话全部结束，所有登录方式都被拒绝，API Key 返回 `403 account_disabled`。订单、计划和 Credits 都保留。
+- 账号恢复后，用户使用 ProfileHub 重新登录一次，即可解除。只恢复账号而不登录，API Key 不会恢复。
+- 与管理员在 AccessHub 设置的“暂停使用”互不影响，任何一方都不会解除另一方。
+- 普通登出的通知只结束通知时间之前的会话。
+
+令牌无效时返回 400；读不到公钥或数据库暂时不可用时返回 503，由 ProfileHub 重试。重复处理同一通知没有副作用，所以不保存 `jti`。未绑定 ProfileHub 的用户不受影响；绑定后用户不能自行解除，否则通知找不到对应用户。
+
 ## 域名与配置迁移
 
 生产 IdP 地址为 `https://profile.l2cl.link`，Discovery 为 `https://profile.l2cl.link/.well-known/openid-configuration`。AccessHub 生产回调为 `https://l2cl.link/api/auth/callback/profilehub`，退出回调为 `https://l2cl.link/login`。完全本地联调时可将 `PROFILEHUB_ISSUER_URL` 改为 `http://localhost:3000`。

@@ -2,6 +2,7 @@ import { betterAuth } from 'better-auth'
 import { getProfileHubOAuthConfig, installProfileHubFetchRouter } from '@/lib/profilehub-oauth'
 import type { GenericOAuthConfig } from 'better-auth/plugins/generic-oauth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
+import { APIError } from 'better-auth/api'
 import { emailOTP, genericOAuth, twoFactor } from 'better-auth/plugins'
 import { passkey } from '@better-auth/passkey'
 import { headers } from 'next/headers'
@@ -14,6 +15,8 @@ import { sendSecurityCode } from '@/lib/email/security-code'
 import { AUTH_IP_ADDRESS_HEADERS, getAccountAuthPolicy } from '@/lib/account/auth-policy'
 import { requireStrongSessionForAuthApi } from '@/lib/account/strong-session'
 import { recordSecurityEventBestEffort } from '@/lib/account/security-events'
+import { accountMaySignIn, endSessionIfDisabled } from '@/lib/account/disabled'
+import { ACCOUNT_DISABLED_CODE, ACCOUNT_DISABLED_MESSAGE } from '@/lib/account/disabled-message'
 import { ensureDefaultApiKey } from '@/lib/api-keys'
 import { codeDeliveryPlugin, deliverVerificationLink, trackCodeDelivery } from '@/lib/code-delivery-plugin'
 import { strongAuthenticationPlugin } from '@/lib/auth-assurance-plugin'
@@ -51,6 +54,15 @@ return betterAuth({
         after: async (createdUser) => {
           await ensureDefaultApiKey(createdUser.id)
         },
+      },
+    },
+    session: {
+      create: {
+        // Every sign-in method creates its session through these hooks.
+        before: async ({ userId }) => {
+          if (!(await accountMaySignIn(userId))) throw new APIError('FORBIDDEN', { code: ACCOUNT_DISABLED_CODE, message: ACCOUNT_DISABLED_MESSAGE })
+        },
+        after: endSessionIfDisabled,
       },
     },
   },
