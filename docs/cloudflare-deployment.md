@@ -200,8 +200,13 @@ Before merging:
    ssh <HOST> 'sudo cat /etc/accesshub/web.env' | node scripts/sync-worker-secrets.mjs
    ```
 
-3. Compare the database it prints with `pnpm exec wrangler hyperdrive get <ID>`.
-   They must be the same database, with migrations applied through `0023`.
+   If the Node deployment uses a database on its own host, the script stops. Either
+   move that data first, or accept leaving it behind and run the script with
+   `--keep-database`. The Worker then keeps its own database, together with
+   `BETTER_AUTH_SECRET` and `SERVICE_CREDENTIALS_KEY`, which decrypt data stored there.
+3. Without `--keep-database`, compare the database it prints with
+   `pnpm exec wrangler hyperdrive get <ID>`. They must be the same database. In
+   either case, migrations must be applied through `0023`.
 4. Open `/api/health` and `/login` on the Worker's `workers.dev` address.
 5. Write down the current DNS records of both hostnames for rollback.
 

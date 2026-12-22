@@ -1,6 +1,8 @@
 // Copies the Node deployment's settings to the accesshub Worker, so both use the
 // same keys, database and OAuth clients. Values never appear in the output.
 //   ssh HOST 'sudo cat /etc/accesshub/web.env' | node scripts/sync-worker-secrets.mjs [--dry-run]
+// --keep-database keeps the Worker's own database. The two keys that decrypt data
+// stored in that database stay with it.
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -29,6 +31,7 @@ export function parseEnvironmentFile(text) {
   }
   return values
 }
+const DATABASE_BOUND = ['DATABASE_URL', 'BETTER_AUTH_SECRET', 'SERVICE_CREDENTIALS_KEY']
 
 /** Returns only the parts that are safe to print; URL errors would include the password. */
 export function describeDatabase(value) {
@@ -43,11 +46,13 @@ export function describeDatabase(value) {
   return { label: `${host}${url.pathname}` }
 }
 
-export function planSecrets(source, required = requiredSecrets()) {
+export function planSecrets(source, { keepDatabase = false, required = requiredSecrets() } = {}) {
+  const keep = keepDatabase ? DATABASE_BOUND : []
+  /** @type {Record<string, string>} */
   const secrets = {}
-  for (const name of [...required, ...OPTIONAL]) if (source[name]) secrets[name] = source[name]
+  for (const name of [...required, ...OPTIONAL]) if (source[name] && !keep.includes(name)) secrets[name] = source[name]
   const absent = required.filter((name) => !secrets[name])
-  const kept = absent.filter((name) => KEEP_WHEN_ABSENT.includes(name))
+  const kept = absent.filter((name) => KEEP_WHEN_ABSENT.includes(name) || keep.includes(name))
   const problems = absent.filter((name) => !kept.includes(name)).map((name) => `${name} is missing`)
   const database = secrets.DATABASE_URL ? describeDatabase(secrets.DATABASE_URL) : {}
   if (database.problem) problems.push(database.problem)
@@ -57,9 +62,11 @@ export function planSecrets(source, required = requiredSecrets()) {
 }
 
 function main() {
-  const { secrets, kept, problems, database } = planSecrets(parseEnvironmentFile(readFileSync(0, 'utf8')))
+  const { secrets, kept, problems, database } = planSecrets(parseEnvironmentFile(readFileSync(0, 'utf8')), {
+    keepDatabase: process.argv.includes('--keep-database'),
+  })
   console.log(`Settings found: ${Object.keys(secrets).join(', ') || 'none'}`)
-  if (kept.length) console.log(`Not in the input, so the Worker keeps its value: ${kept.join(', ')}`)
+  if (kept.length) console.log(`The Worker keeps its own value for: ${kept.join(', ')}`)
   if (database) console.log(`Database: ${database} (must match the origin of the HYPERDRIVE binding)`)
   if (problems.length) {
     console.error(`Nothing was changed:\n- ${problems.join('\n- ')}`)

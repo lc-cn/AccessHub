@@ -24,6 +24,15 @@ test('only declared settings are copied and gaps are reported', () => {
   assert.equal(planSecrets({ ...source, SMTP_HOST: 'smtp.example.com', PRIVATE_SERVICES: 'A=http://10.0.0.1' }).problems.length, 2)
 })
 
+test('keeping the Worker database also keeps the keys that decrypt its data', () => {
+  const source = Object.fromEntries((requiredSecrets() as string[]).map((name) => [name, 'v']))
+  const plan = planSecrets({ ...source, SMTP_HOST: 'in-v3.mailjet.com', DATABASE_URL: 'postgresql://u:p@127.0.0.1/app' }, { keepDatabase: true })
+  assert.deepEqual(plan.problems, [])
+  assert.deepEqual([...plan.kept].sort(), ['BETTER_AUTH_SECRET', 'DATABASE_URL', 'SERVICE_CREDENTIALS_KEY'])
+  for (const name of plan.kept) assert.equal(name in plan.secrets, false)
+  assert.equal(plan.secrets.COMMERCE_INTERNAL_SECRET, 'v')
+})
+
 test('an unusable database address stops the copy without revealing the password', () => {
   const script = fileURLToPath(new URL('../scripts/sync-worker-secrets.mjs', import.meta.url))
   for (const url of ['postgresql://u:hunter2#/x@db.example.com:5432/app', 'postgresql://u:hunter2@db.example.com:bad/app', 'hunter2', 'postgresql://postgres.ref:12/hunter2@db.example.com/app', 'postgresql://u:hunter2@127.0.0.1/app', 'postgresql://u:hunter2@10.0.0.5/app', 'postgresql://u:hunter2@[::1]/app', 'postgresql://u:hunter2@postgres/app']) {
