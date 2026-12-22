@@ -13,6 +13,7 @@ let auth: typeof import('../../lib/auth.ts')['auth']
 /** The identity that signs in at the provider next, and the nonce of that sign-in. */
 let identity: { sub: string; email: string; email_verified: boolean; auth_time?: number } = { sub: '', email: '', email_verified: false }
 let nonce: string | null = null
+let scope = ''
 const cookies: Record<string, string> = {}
 
 before(async () => {
@@ -24,10 +25,11 @@ before(async () => {
     const path = new URL(request.url!, issuer).pathname
     if (path === '/jwks') return response.end(JSON.stringify({ keys: [jwk] }))
     if (path === '/userinfo') return response.end(JSON.stringify({ ...identity, name: 'User' }))
+    if (path === '/oauth/userinfo') return response.end(JSON.stringify({ sub: identity.sub, role_codes: ['admin'] }))
     if (path === '/token') {
       const idToken = await new SignJWT({ ...identity, name: 'User', ...(nonce ? { nonce } : {}) })
         .setProtectedHeader({ alg: 'RS256', kid: 'key-1' }).setIssuer(issuer).setAudience('accesshub').setIssuedAt().setExpirationTime('5m').sign(privateKey)
-      return response.end(JSON.stringify({ access_token: 'access', token_type: 'Bearer', expires_in: 300, id_token: idToken, scope: 'openid profile email' }))
+      return response.end(JSON.stringify({ access_token: await new SignJWT({ sub: identity.sub }).setProtectedHeader({ alg: 'RS256', kid: 'key-1' }).setAudience('accesshub').sign(privateKey), token_type: 'Bearer', expires_in: 300, id_token: idToken, scope: 'openid profile email' }))
     }
     response.end(JSON.stringify({
       issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks`, userinfo_endpoint: `${issuer}/userinfo`,
@@ -48,6 +50,7 @@ before(async () => {
     PROFILEHUB_ISSUER_URL: issuer,
     PROFILEHUB_CLIENT_ID: 'accesshub',
     PROFILEHUB_CLIENT_SECRET: 'secret',
+    PROFILEHUB_ADMIN_ROLE: 'admin',
   })
   auth = (await import('../../lib/auth.ts')).auth
   await database.client.query(`INSERT INTO "user" (id, name, email, "emailVerified", role) VALUES
@@ -78,6 +81,7 @@ async function roundTrip(path: string, cookie = '', extra: object = {}) {
   assert.equal(start.status, 200)
   const authorize = new URL(url)
   nonce = authorize.searchParams.get('nonce')
+  scope = authorize.searchParams.get('scope') ?? ''
   const callback = new URL(authorize.searchParams.get('redirect_uri')!)
   callback.search = new URLSearchParams({ code: 'code', state: authorize.searchParams.get('state')! }).toString()
   const jar = [cookie, ...start.headers.getSetCookie().map((value) => value.split(';')[0])].filter(Boolean).join('; ')
@@ -150,4 +154,29 @@ test('confirming with another ProfileHub account fails and leaves the session as
   }
   assert.equal(await owner('sub-taken'), 'taken')
   assert.equal(await owner('sub-unknown'), undefined)
+})
+
+test('a ProfileHub sign-in asks for the roles and reads them with the new tokens', async () => {
+  await database.client.query(`UPDATE "account" SET "roleCodes" = '[]', "rolesCheckedAt" = now() AT TIME ZONE 'UTC' WHERE "accountId" = 'sub-admin'`)
+  identity = { sub: 'sub-admin', email: 'someone@example.test', email_verified: false }
+  assert.equal((await roundTrip('/sign-in/social')).searchParams.get('error'), null)
+  assert.ok(scope.split(' ').includes('permissions'))
+  const { rows } = await database.client.query(`SELECT "roleCodes" FROM "account" WHERE "accountId" = 'sub-admin'`)
+  assert.deepEqual(rows[0].roleCodes, ['admin'])
+})
+
+test('ProfileHub tokens are only taken from its callback, not from the request', async () => {
+  const stored = async () => (await database.client.query(`SELECT "accessToken" FROM "account" WHERE "accountId" = 'sub-admin'`)).rows[0].accessToken
+  const before = await stored()
+  for (const [path, cookie] of [['/sign-in/social', ''], ['/link-social', cookies.admin]]) {
+    const response = await auth.handler(new Request(`${ORIGIN}/api/auth${path}`, {
+      method: 'POST',
+      // Its own address, so that the sign-in rate limit does not apply.
+      headers: { cookie, origin: ORIGIN, 'cf-connecting-ip': '203.0.113.7', 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: 'profilehub', idToken: { token: 'x.y.z', accessToken: 'other' } }),
+    }))
+    assert.equal(response.status, 403)
+    assert.equal((await response.json() as { code: string }).code, 'PROVIDER_TOKEN_REFUSED')
+  }
+  assert.equal(await stored(), before)
 })

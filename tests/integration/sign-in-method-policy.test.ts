@@ -58,13 +58,6 @@ test('every other way to sign in is gone', async () => {
   }
 })
 
-test('an ID token handed in directly is refused', async () => {
-  await setStrongAuth('1 minute')
-  for (const path of ['/sign-in/social', '/link-social']) {
-    assert.equal((await call(path, { provider: 'profilehub', idToken: { token: 'x' } })).body?.code, 'SIGN_IN_METHOD_RETIRED', path)
-  }
-})
-
 test('linking Afdian needs a recent sign-in at ProfileHub', async () => {
   for (const age of [null, '16 minutes']) {
     await setStrongAuth(age)

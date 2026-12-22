@@ -49,7 +49,7 @@ curl 'https://your-accesshub.example/api/gateway/service-code/api-code?key=YOUR_
 
 [ProfileHub](https://github.com/lc-cn/ProfileHub) 是配套的身份与权限管理项目。AccessHub 只通过它登录：以 Better Auth Generic OAuth 接入，使用 PKCE、Discovery 和 JWKS 验证身份，然后建立自己的会话。
 
-接入 ProfileHub 不会自动同步其组织角色，也不会自动赋予 AccessHub 的 API 权限或订阅权益。配置方式见 [OIDC 接入指南](docs/profilehub-oidc.md)。
+接入 ProfileHub 不会赋予 AccessHub 的 API 权限或订阅权益。设置 `PROFILEHUB_ADMIN_ROLE` 后，由 ProfileHub 的角色决定谁是 AccessHub 管理员。配置方式见 [OIDC 接入指南](docs/profilehub-oidc.md)。
 
 ## 本地开发
 
@@ -91,7 +91,7 @@ pnpm db:init
 pnpm dev
 ```
 
-打开 [http://localhost:3000](http://localhost:3000)。当前管理员引导逻辑会在不存在管理员时，将首次通过管理员权限检查的已登录用户提升为管理员；首次部署应在受控环境中完成该步骤，再开放注册与访问。
+打开 [http://localhost:3000](http://localhost:3000)。当前管理员引导逻辑会在不存在管理员时，将首次通过管理员权限检查的已登录用户提升为管理员；首次部署应在受控环境中完成该步骤，再开放注册与访问。设置 `PROFILEHUB_ADMIN_ROLE` 后不再有这个引导。
 
 ### 按需启用
 

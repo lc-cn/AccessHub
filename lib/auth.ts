@@ -13,6 +13,7 @@ import { requireStrongSessionForAuthApi } from '@/lib/account/strong-session'
 import { validateProfileHubIdentity } from '@/lib/account/profilehub-identity'
 import { accountMaySignIn, endSessionIfDisabled } from '@/lib/account/disabled'
 import { ACCOUNT_DISABLED_CODE, ACCOUNT_DISABLED_MESSAGE } from '@/lib/account/disabled-message'
+import { refreshRolesAfterSignIn } from '@/lib/admin-role'
 import { ensureDefaultApiKey } from '@/lib/api-keys'
 import { rememberProfileHubAuthentication, strongAuthenticationPlugin } from '@/lib/auth-assurance-plugin'
 import { CLOSED_AUTH_PATHS, signInMethodPolicyPlugin } from '@/lib/sign-in-method-policy-plugin'
@@ -60,7 +61,10 @@ return betterAuth({
         before: async ({ userId }) => {
           if (!(await accountMaySignIn(userId))) throw new APIError('FORBIDDEN', { code: ACCOUNT_DISABLED_CODE, message: ACCOUNT_DISABLED_MESSAGE })
         },
-        after: endSessionIfDisabled,
+        after: async (current) => {
+          await endSessionIfDisabled(current)
+          await refreshRolesAfterSignIn(current.userId)
+        },
       },
     },
   },

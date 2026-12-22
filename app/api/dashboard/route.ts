@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { and, count, desc, eq, gt, gte, isNull, lte, or, sql } from 'drizzle-orm'
 import { headers } from 'next/headers'
+import { shownRole } from '@/lib/admin-role'
 import { auth } from '@/lib/auth'
 import { withRequestDatabase } from '@/lib/db'
 import { account, apiUsage, creditGrants, planEntitlements, projects, providerOfferMappings, skus, subscriptionPlans, user } from '@/lib/db/schema'
@@ -66,7 +67,7 @@ export async function GET() {
     )
 
     const [[userRow], heldPlans, [benefits], [creditBalance], [creditBenefits], linkedAccounts] = await Promise.all([
-      db.select({ id: user.id, name: user.name, image: user.image, role: user.role, createdAt: user.createdAt }).from(user).where(eq(user.id, session.user.id)).limit(1),
+      db.select({ id: user.id, name: user.name, image: user.image, role: shownRole(), createdAt: user.createdAt }).from(user).where(eq(user.id, session.user.id)).limit(1),
       readHeldPlans(db, session.user.id, now),
       db.select({ count: count() }).from(planEntitlements).where(activeEntitlement),
       db.select({ total: sql<number>`coalesce(sum(${creditGrants.remainingCredits}), 0)::int`.mapWith(Number) }).from(creditGrants).where(and(eq(creditGrants.userId, session.user.id), gt(creditGrants.remainingCredits, 0), or(isNull(creditGrants.expiresAt), gt(creditGrants.expiresAt, now)))),

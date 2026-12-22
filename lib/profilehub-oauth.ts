@@ -35,6 +35,14 @@ export function getProfileHubSecurityUrl(env: Record<string, string | undefined>
   return getProfileHubOAuthConfig(env) ? `${getProfileHubIssuer(env)}/profile?tab=security` : null
 }
 
+/**
+ * The code of the ProfileHub role that makes a user an administrator here.
+ * Null keeps the local `user.role`. Names can be changed there; codes cannot.
+ */
+export function getProfileHubAdminRole(env: Record<string, string | undefined> = process.env) {
+  return env.PROFILEHUB_ADMIN_ROLE?.trim() || null
+}
+
 /** Signs the user out of ProfileHub, after a confirmation there, and returns to the login page. */
 export function getProfileHubSignOutUrl(env: Record<string, string | undefined> = process.env) {
   const config = getProfileHubOAuthConfig(env)
@@ -64,7 +72,8 @@ export function getProfileHubOAuthConfig(env: Record<string, string | undefined>
     discoveryUrl: `${issuer}/.well-known/openid-configuration`,
     requireIdTokenVerification: true,
     pkce: true,
-    scopes: ['openid', 'profile', 'email', 'offline_access'],
+    // ProfileHub refuses a sign-in that asks for a scope the client may not use.
+    scopes: ['openid', 'profile', 'email', 'offline_access', ...(getProfileHubAdminRole(env) ? ['permissions'] : [])],
     ...(env.BETTER_AUTH_URL ? { postLogoutRedirectURI: new URL('/login', env.BETTER_AUTH_URL).toString() } : {}),
   }
 }

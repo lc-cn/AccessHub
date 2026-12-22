@@ -38,6 +38,8 @@ pnpm exec wrangler secret put PROFILEHUB_CLIENT_SECRET --config dist/server/wran
 
 Also configure `BETTER_AUTH_URL` and `FRESH_SESSION_MAX_AGE_MINUTES` with the same command and `--config` option. They are not credentials, but using `wrangler secret put` during the preview phase avoids committing environment-specific values. `NEXT_PUBLIC_AFDIAN_URL` is a build-time public value and must be present in the build environment.
 
+`PROFILEHUB_ADMIN_ROLE` is optional and also set with `wrangler secret put`. Follow the order in [profilehub-oidc.md](profilehub-oidc.md#管理员由-profilehub-角色决定) first; otherwise every ProfileHub sign-in is refused.
+
 The three `PROFILEHUB_*` values are required: ProfileHub is the only way to sign in. Only set optional Afdian values for features that are enabled. Never copy `.env.local` into the Worker bundle.
 
 ## 3. Apply the database migration

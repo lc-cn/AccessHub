@@ -50,7 +50,8 @@ API keys do not depend on it. Find the cause first:
 1. **ProfileHub is down or misconfigured** (nobody can sign in). Check
    `https://profile.l2cl.link/api/health` and the `PROFILEHUB_*` secrets of the
    `accesshub` Worker; `Discovery fetch failed` in its log means it cannot reach
-   ProfileHub.
+   ProfileHub. If this started after `PROFILEHUB_ADMIN_ROLE` was set, delete that
+   variable: sign-in works again and the local administrators are back.
 2. **Only the administrator is affected.** Recover the password or second factor in
    ProfileHub. If the account there is lost, create a new one and
    [link it by hand](#link-an-account-by-hand).

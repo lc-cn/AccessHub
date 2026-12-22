@@ -54,6 +54,27 @@ L2CL_PATH=/Users/liuchunlang/l2cl pnpm run test:oauth
 
 Better Auth 1.7.4 的刷新接口按账户记录的 accountId 选择账号，不接受只传 providerId。
 
+## 管理员由 ProfileHub 角色决定
+
+不设置 `PROFILEHUB_ADMIN_ROLE` 时，管理员由本地 `user.role` 决定。把它设为 ProfileHub 的角色编码后，只看 ProfileHub：在 AccessHub 应用里有这个角色的人是管理员，本地 `user.role` 不再起作用，也不会被改动。角色名可以改，判断只用编码。
+
+按这个顺序启用：
+
+1. 在 ProfileHub 的 AccessHub 应用里新建角色，例如编码 `admin`，分配给现有的每一位管理员。**不要设为默认角色**，否则所有没有单独分配角色的人都会成为管理员。
+2. 确认这些管理员都能用 ProfileHub 登录 AccessHub。
+3. 在该应用的 OAuth 客户端允许 `permissions` scope。漏掉这一步，启用后所有人都无法用 ProfileHub 登录。
+4. 把 `PROFILEHUB_ADMIN_ROLE` 设为角色编码。
+5. 管理员打开 `/admin`，按提示用 ProfileHub 重新登录一次。
+
+想退回时删除 `PROFILEHUB_ADMIN_ROLE`，原来的本地管理员立即恢复。
+
+启用后的行为：
+
+- AccessHub 用登录时得到的令牌查询 UserInfo 的 `role_codes`，结果最多用 1 分钟。收回角色后，后台和管理员的 API 特权在 1 分钟内失效。
+- 连接不上 ProfileHub 时，已确认的管理员最多继续 1 小时，之后要等恢复。普通用户不受影响。
+- 刷新令牌过期或被吊销后，管理员需要用 ProfileHub 重新登录；在此之前，其 API Key 按普通用户的计划计算。
+- 后台用户列表显示的是最近一次读到的角色，不用于授权。
+
 ## 停用账号的通知
 
 账号在 ProfileHub 停用或删除时，ProfileHub 会通知 AccessHub（OIDC Back-Channel Logout）。在 ProfileHub 的应用接入页，把“停用通知地址”填为 `https://l2cl.link/api/auth-events/backchannel-logout`。部署了接收接口之后再填写。

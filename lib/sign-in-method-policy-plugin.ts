@@ -30,7 +30,10 @@ export function signInMethodPolicyPlugin({ requireStrongSession }: Options) {
         handler: createAuthMiddleware(async (ctx) => {
           const isProfileHub = ctx.body?.provider === PROFILEHUB_PROVIDER_ID
           // A token handed in directly has no nonce, and linking with one skips the checks on the identity.
-          if (ctx.body?.idToken || (ctx.path === '/sign-in/social' && !isProfileHub)) {
+          if (ctx.body?.idToken) {
+            throw new APIError('FORBIDDEN', { code: 'PROVIDER_TOKEN_REFUSED', message: '请通过 ProfileHub 登录页面登录。' })
+          }
+          if (ctx.path === '/sign-in/social' && !isProfileHub) {
             throw new APIError('FORBIDDEN', { code: 'SIGN_IN_METHOD_RETIRED', message: '请使用 ProfileHub 登录。' })
           }
           // Going to ProfileHub again is how a session gets its recent authentication.
