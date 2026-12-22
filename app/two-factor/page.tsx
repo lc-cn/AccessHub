@@ -60,18 +60,18 @@ export default function TwoFactorPage() {
   };
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-[#f3f6fb] px-6 py-12">
-      <section className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-7 shadow-[0_22px_60px_rgba(24,34,56,.1)] sm:p-9">
-        <span className="grid size-12 place-items-center rounded-2xl bg-[#edf2ff] text-[#3157d5]">
+    <main className="grid min-h-dvh place-items-center px-6 py-12">
+      <section className="w-full max-w-md soft-card p-7 sm:p-9">
+        <span className="grid size-12 place-items-center rounded-2xl bg-tone-soft text-tone">
           <ShieldCheck size={22} />
         </span>
-        <h1 className="mt-6 text-2xl font-semibold tracking-[-.03em] text-slate-900">
+        <h1 className="mt-6 text-2xl font-semibold tracking-[-.03em] text-foreground">
           完成双重验证
         </h1>
-        <p className="mt-2 text-sm leading-6 text-slate-500">
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
           密码验证已通过。再使用一种已配置的安全方式确认是你本人。
         </p>
-        <div className="mt-6 grid grid-cols-3 rounded-xl bg-slate-100 p-1 text-xs font-medium">
+        <div className="mt-6 grid grid-cols-3 rounded-xl bg-muted p-1 text-xs font-medium">
           <Method
             active={method === "totp"}
             onClick={() => {
@@ -107,7 +107,7 @@ export default function TwoFactorPage() {
           <button
             disabled={pending !== "" || otpCooldown.isCoolingDown}
             onClick={() => void sendEmailCode()}
-            className="mt-4 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            className="btn btn-secondary mt-4 min-h-12 w-full"
           >
             {pending === "send"
               ? "正在发送…"
@@ -126,28 +126,30 @@ export default function TwoFactorPage() {
             autoComplete="one-time-code"
             value={code}
             onChange={(event) => setCode(event.target.value.trim())}
+            aria-label={method === "backup" ? "恢复码" : "验证码"}
             placeholder={
               method === "backup" ? "输入一组恢复码" : "输入 6 位验证码"
             }
-            className="access-input h-12 w-full text-center tracking-[.18em]"
+            className="access-input h-12 w-full text-center"
           />
           <button
             disabled={pending !== "" || !code}
-            className="h-12 w-full rounded-xl bg-[#182238] text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+            className="btn btn-primary min-h-12 w-full"
           >
             {pending === "verify" ? "正在验证…" : "确认并继续"}
           </button>
         </form>
         {message && (
           <p
-            className={`mt-4 rounded-xl px-4 py-3 text-xs ${message.includes("已发送") ? "bg-blue-50 text-blue-700" : "bg-rose-50 text-rose-600"}`}
+            role="status"
+            className={`mt-4 rounded-xl px-4 py-3 text-xs ${message.includes("已发送") ? "bg-aqua-soft text-aqua" : "bg-danger-soft text-danger"}`}
           >
             {message}
           </p>
         )}
         <Link
           href="/login"
-          className="mt-6 block text-center text-xs text-slate-400 hover:text-[#3157d5]"
+          className="mt-6 block text-center text-xs text-muted-foreground hover:text-primary"
         >
           返回登录
         </Link>
@@ -170,8 +172,9 @@ function Method({
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
-      className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 ${active ? "bg-white text-slate-800 shadow-sm" : "text-slate-400"}`}
+      className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 transition-colors ${active ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"}`}
     >
       {icon}
       {label}

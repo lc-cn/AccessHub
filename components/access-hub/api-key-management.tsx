@@ -21,7 +21,7 @@ export function ApiKeyManagement() {
     return () => { active = false }
   }, [])
 
-  if (error) return <div role="alert" className="rounded-[20px] border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">{error}</div>
+  if (error) return <div role="alert" className="rounded-2xl border border-danger/30 bg-danger-soft p-5 text-sm text-danger">{error}</div>
   if (!data) return <WorkspaceSkeleton/>
   return <ApiKeyManager initialKeys={data.apiKeys}/>
 }

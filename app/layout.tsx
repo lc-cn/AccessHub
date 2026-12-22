@@ -1,12 +1,12 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { WorkspaceDataProvider } from '@/components/access-hub/workspace-data'
+import { themeScript } from '@/components/shell/theme'
 import './globals.css'
 
 export const metadata: Metadata = {
   title: 'AccessHub · API 权限控制台',
   description: '管理 GitHub 用户身份、API 访问策略与兑换权益',
-  generator: 'v0.app',
   icons: {
     icon: [
       {
@@ -29,8 +29,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   colorScheme: 'light dark',
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: 'white' },
-    { media: '(prefers-color-scheme: dark)', color: 'black' },
+    { media: '(prefers-color-scheme: light)', color: '#f2f6f3' },
+    { media: '(prefers-color-scheme: dark)', color: '#0c1512' },
   ],
 }
 
@@ -40,8 +40,9 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="zh-CN">
+    <html lang="zh-CN" suppressHydrationWarning>
       <body className="antialiased">
+        <script dangerouslySetInnerHTML={{ __html: themeScript }}/>
         <WorkspaceDataProvider>{children}</WorkspaceDataProvider>
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
