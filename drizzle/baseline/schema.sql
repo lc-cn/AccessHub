@@ -1,4 +1,4 @@
--- baseline-through: 0027_account_notices.sql
+-- baseline-through: 0028_profilehub_roles.sql
 --
 -- AccessHub 空库基线：一次建出 drizzle/ 下全部增量迁移执行完之后的最终结构。
 -- 这不是增量迁移，只能用于空数据库：
@@ -51,6 +51,8 @@ CREATE TABLE "account" (
   "scope" text,
   "password" text,
   "disabledAt" timestamp,
+  "roleCodes" jsonb,
+  "rolesCheckedAt" timestamp,
   "createdAt" timestamp NOT NULL DEFAULT now(),
   "updatedAt" timestamp NOT NULL DEFAULT now(),
   CONSTRAINT "account_user_fk" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE

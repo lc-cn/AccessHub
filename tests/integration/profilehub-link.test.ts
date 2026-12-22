@@ -14,6 +14,7 @@ let sessionCookie = ''
 /** The identity that signs in at the provider next, and the nonce of that sign-in. */
 let identity = { sub: '', email: '', email_verified: false }
 let nonce: string | null = null
+let scope = ''
 
 before(async () => {
   const { privateKey, publicKey } = await generateKeyPair('RS256')
@@ -24,6 +25,7 @@ before(async () => {
     const path = new URL(request.url!, issuer).pathname
     if (path === '/jwks') return response.end(JSON.stringify({ keys: [jwk] }))
     if (path === '/userinfo') return response.end(JSON.stringify({ ...identity, name: 'User' }))
+    if (path === '/oauth/userinfo') return response.end(JSON.stringify({ sub: identity.sub, role_codes: ['admin'] }))
     if (path === '/token') {
       const idToken = await new SignJWT({ ...identity, name: 'User', ...(nonce ? { nonce } : {}) })
         .setProtectedHeader({ alg: 'RS256', kid: 'key-1' }).setIssuer(issuer).setAudience('accesshub').setIssuedAt().setExpirationTime('5m').sign(privateKey)
@@ -49,6 +51,7 @@ before(async () => {
     PROFILEHUB_ISSUER_URL: issuer,
     PROFILEHUB_CLIENT_ID: 'accesshub',
     PROFILEHUB_CLIENT_SECRET: 'secret',
+    PROFILEHUB_ADMIN_ROLE: 'admin',
   })
   auth = (await import('../../lib/auth.ts')).auth
   await database.client.query(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ('admin', 'Admin', 'admin@example.test', true), ('other', 'Other', 'other@example.test', true)`)
@@ -70,6 +73,7 @@ async function roundTrip(path: string, cookie: string) {
   assert.equal(start.status, 200)
   const authorize = new URL(url)
   nonce = authorize.searchParams.get('nonce')
+  scope = authorize.searchParams.get('scope') ?? ''
   const callback = new URL(authorize.searchParams.get('redirect_uri')!)
   callback.search = new URLSearchParams({ code: 'code', state: authorize.searchParams.get('state')! }).toString()
   const cookies = [cookie, ...start.headers.getSetCookie().map((value) => value.split(';')[0])].filter(Boolean).join('; ')
@@ -101,4 +105,13 @@ test('an identity of another account is not taken over', async () => {
   identity = { sub: 'sub-2', email: 'other@example.test', email_verified: true }
   assert.equal((await roundTrip('/link-social', sessionCookie)).searchParams.get('error'), 'account_already_linked_to_different_user')
   assert.deepEqual((await owners()).at(-1), { accountId: 'sub-2', userId: 'other' })
+})
+
+test('a ProfileHub sign-in asks for the roles and reads them with the new tokens', async () => {
+  await database.client.query(`UPDATE "account" SET "roleCodes" = '[]', "rolesCheckedAt" = now() AT TIME ZONE 'UTC' WHERE "accountId" = 'sub-1'`)
+  identity = { sub: 'sub-1', email: 'someone@example.test', email_verified: false }
+  assert.equal((await roundTrip('/sign-in/social', '')).searchParams.get('error'), null)
+  assert.ok(scope.split(' ').includes('permissions'))
+  const { rows } = await database.client.query(`SELECT "roleCodes" FROM "account" WHERE "accountId" = 'sub-1'`)
+  assert.deepEqual(rows[0].roleCodes, ['admin'])
 })

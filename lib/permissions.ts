@@ -1,7 +1,8 @@
 import { and, eq, isNotNull, or } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import * as schema from './db/schema.ts'
-import { planEntitlements, planPermissionGrants, subscriptionPlans, user } from './db/schema.ts'
+import { planEntitlements, planPermissionGrants, subscriptionPlans } from './db/schema.ts'
+import { isKnownAdmin } from './admin-role.ts'
 import { activeEntitlementOf } from './plan-policies.ts'
 import { planCovers } from './plan-scopes.ts'
 
@@ -22,8 +23,7 @@ export function parsePermissionInput(body: Record<string, unknown>) {
 }
 
 export async function resolveUserPermissions(database: Database, userId: string): Promise<PermissionSet> {
-  const [account] = await database.select({ role: user.role }).from(user).where(eq(user.id, userId)).limit(1)
-  if (account?.role === 'admin') return { all: true, grants: new Map() }
+  if (await isKnownAdmin(database, userId)) return { all: true, grants: new Map() }
 
   const rows = await database.selectDistinct({ permissionId: planPermissionGrants.permissionId, projectId: subscriptionPlans.projectId })
     .from(planPermissionGrants)
