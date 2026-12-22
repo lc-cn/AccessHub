@@ -6,6 +6,7 @@ import { planLabel } from '@/lib/plan-tier'
 import { db } from '@/lib/db'
 import { activityLogs, creditGrants, creditTransactions, orders, planEntitlements, projects, redeemCodes, subscriptionEvents, subscriptionPlans, subscriptions } from '@/lib/db/schema'
 import { headers } from 'next/headers'
+import { normalizeRedeemCode } from '@/lib/redeem-code'
 import { assertNotSuspended, UserSuspendedError } from '@/lib/user-suspension'
 import { entitlementExpiresAt, type EntitlementUnit } from '@/lib/entitlements'
 import { transitionSubscription } from '@/lib/subscription-service'
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
   const session = await auth.api.getSession({ headers: await headers() })
   if (!session?.user) return NextResponse.json({ error: '请先登录' }, { status: 401 })
   const body = await request.json().catch(() => ({}))
-  const code = String(body.code || '').trim().toUpperCase()
+  const code = normalizeRedeemCode(body.code)
   if (!code) return NextResponse.json({ error: '请输入兑换码' }, { status: 400 })
   const now = new Date()
   const redemption = db.transaction(async (tx) => {
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
       const event = await recordPurchaseCompleted(tx, { grantId: item.id, skuId: item.skuId, projectId: item.projectId, product: item.externalProduct, orderId: item.orderId, months: item.durationValue, buyer })
       if (item.orderId) await tx.update(orders).set({ userId: session.user.id, updatedAt: now }).where(and(eq(orders.id, item.orderId), isNull(orders.userId)))
       await tx.insert(activityLogs).values({ id: randomUUID(), actorId: session.user.id, action: 'code.redeemed', resourceType: 'redeem_code', resourceId: item.id, detail: `project:${event.projectCode}:${item.externalProduct}` })
-      return { status: 200, body: { ok: true, kind: 'external', project: event.projectName, months: item.durationValue }, outboxEventId: null, projectEventId: event.id }
+      return { status: 200, body: { ok: true, kind: 'external', project: event.projectName, siteUrl: event.siteUrl, months: item.durationValue }, outboxEventId: null, projectEventId: event.id }
     }
 
     const expiresAt = entitlementExpiresAt(now, item.durationValue, item.durationUnit as EntitlementUnit)

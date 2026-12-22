@@ -5,7 +5,7 @@ import LoginForm from './login-form'
 // freeze them, and builds do not have the ProfileHub settings.
 export const dynamic = 'force-dynamic'
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string | string[]; signed_out?: string | string[] }> }) {
-  const { error, signed_out: signedOut } = await searchParams
-  return <LoginForm profileHubEnabled={getProfileHubOAuthConfig() !== null} signInError={error ? String(error) : null} signedOut={signedOut === '1'} profileHubSignOutUrl={getProfileHubSignOutUrl()} />
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string | string[]; signed_out?: string | string[]; next?: string | string[] }> }) {
+  const { error, signed_out: signedOut, next } = await searchParams
+  return <LoginForm profileHubEnabled={getProfileHubOAuthConfig() !== null} signInError={error ? String(error) : null} signedOut={signedOut === '1'} redeeming={typeof next === 'string' && next.split(/[?#]/)[0] === '/redeem-codes'} profileHubSignOutUrl={getProfileHubSignOutUrl()} />
 }

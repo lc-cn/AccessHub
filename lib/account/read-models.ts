@@ -11,6 +11,7 @@ import {
   orders,
   payments,
   planEntitlements,
+  projectEvents,
   projects,
   redeemCodes,
   session,
@@ -124,6 +125,24 @@ export async function getAccountEntitlements(userId: string) {
     ],
     credits: credits.map((item) => ({ ...item, active: item.remainingCredits > 0 && (!item.expiresAt || item.expiresAt > now) })),
   }
+}
+
+/** Products that other projects provide, with whether the project has been told about each purchase. */
+export async function getAccountProjectPurchases(userId: string) {
+  const rows = await db.select({ id: redeemCodes.id, projectName: projects.name, siteUrl: projects.siteUrl, skuName: skus.name, months: redeemCodes.durationValue, redeemedAt: redeemCodes.redeemedAt, type: projectEvents.type, deliveryStatus: projectEvents.deliveryStatus })
+    .from(redeemCodes)
+    .innerJoin(projects, eq(projects.id, redeemCodes.projectId))
+    .innerJoin(projectEvents, and(eq(projectEvents.projectId, redeemCodes.projectId), eq(projectEvents.grantId, redeemCodes.id)))
+    .leftJoin(skus, eq(skus.id, redeemCodes.skuId))
+    .where(and(eq(redeemCodes.redeemedBy, userId), eq(redeemCodes.kind, 'external')))
+    .orderBy(desc(redeemCodes.redeemedAt), desc(projectEvents.sequence))
+  const purchases = new Map<string, { id: string; projectName: string; siteUrl: string | null; skuName: string | null; months: number; redeemedAt: Date | null; state: 'revoked' | 'received' | 'waiting' | 'notifying' }>()
+  // Newest event first, so a revocation decides over the purchase it withdraws.
+  for (const { type, deliveryStatus, ...row } of rows) {
+    if (purchases.has(row.id)) continue
+    purchases.set(row.id, { ...row, state: type === 'purchase.revoked' ? 'revoked' : deliveryStatus === 'delivered' ? 'received' : deliveryStatus === 'pull_only' ? 'waiting' : 'notifying' })
+  }
+  return [...purchases.values()]
 }
 
 export async function getCreditTransactions(userId: string) {

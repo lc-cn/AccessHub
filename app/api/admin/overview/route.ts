@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
 import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm'
 import { requireAdminActor } from '@/lib/admin-auth'
+import { deliveryAdvice } from '@/lib/project-setup'
 import { withRequestDatabase } from '@/lib/db'
-import { apiServices, commerceDeadLetters, gatewayRequests, orders, outboxEvents, providerEvents, serviceApis, subscriptions, user } from '@/lib/db/schema'
+import { apiServices, commerceDeadLetters, gatewayRequests, orders, outboxEvents, projectEvents, projects, providerEvents, serviceApis, subscriptions, user } from '@/lib/db/schema'
 
 const count = sql<number>`count(*)::int`.mapWith(Number)
 
@@ -15,7 +16,7 @@ export async function GET() {
 
   try {
     return await withRequestDatabase(async (db) => {
-      const [trafficRows, customerRows, newCustomerRows, activeSubscriptionRows, expiringRows, orderRows, fulfilledRows, serviceRows, apiRows, unknownRows, failedEventRows, deadLetterRows, failedOutboxRows, recentOrders, unknownDeliveries, failedEvents, deadLetters, failedOutbox] = await Promise.all([
+      const [trafficRows, customerRows, newCustomerRows, activeSubscriptionRows, expiringRows, orderRows, fulfilledRows, serviceRows, apiRows, unknownRows, failedEventRows, deadLetterRows, failedOutboxRows, recentOrders, unknownDeliveries, failedEvents, deadLetters, failedOutbox, failedPurchaseRows, failedPurchases] = await Promise.all([
         db.select({
           requests24h: count,
           successes24h: sql<number>`count(*) filter (where ${gatewayRequests.outcome} = 'success')::int`.mapWith(Number),
@@ -40,6 +41,8 @@ export async function GET() {
         db.select({ id: providerEvents.id, providerId: providerEvents.providerId, externalEventId: providerEvents.externalEventId, type: providerEvents.type, error: providerEvents.error, createdAt: providerEvents.updatedAt }).from(providerEvents).where(eq(providerEvents.status, 'failed')).orderBy(desc(providerEvents.updatedAt)).limit(5),
         db.select({ id: commerceDeadLetters.id, messageId: commerceDeadLetters.messageId, queueName: commerceDeadLetters.queueName, error: commerceDeadLetters.lastError, createdAt: commerceDeadLetters.failedAt }).from(commerceDeadLetters).where(eq(commerceDeadLetters.status, 'pending')).orderBy(desc(commerceDeadLetters.failedAt)).limit(5),
         db.select({ id: outboxEvents.id, eventType: outboxEvents.eventType, destination: outboxEvents.destination, error: outboxEvents.lastError, createdAt: outboxEvents.updatedAt }).from(outboxEvents).where(eq(outboxEvents.status, 'failed')).orderBy(desc(outboxEvents.updatedAt)).limit(5),
+        db.select({ value: count }).from(projectEvents).where(eq(projectEvents.deliveryStatus, 'failed')),
+        db.select({ id: projectEvents.id, projectId: projectEvents.projectId, projectName: projects.name, error: projectEvents.lastError, createdAt: projectEvents.createdAt }).from(projectEvents).innerJoin(projects, eq(projects.id, projectEvents.projectId)).where(eq(projectEvents.deliveryStatus, 'failed')).orderBy(desc(projectEvents.createdAt)).limit(5),
       ])
 
       const operations = {
@@ -47,14 +50,16 @@ export async function GET() {
         failedProviderEvents: failedEventRows[0]?.value ?? 0,
         pendingDeadLetters: deadLetterRows[0]?.value ?? 0,
         failedOutbox: failedOutboxRows[0]?.value ?? 0,
+        failedProjectEvents: failedPurchaseRows[0]?.value ?? 0,
         totalAttention: 0,
       }
-      operations.totalAttention = operations.unknownDeliveries + operations.failedProviderEvents + operations.pendingDeadLetters + operations.failedOutbox
+      operations.totalAttention = operations.unknownDeliveries + operations.failedProviderEvents + operations.pendingDeadLetters + operations.failedOutbox + operations.failedProjectEvents
       const attention = [
         ...unknownDeliveries.map((item) => ({ kind: 'delivery_unknown' as const, id: item.id, title: '订单私信结果未知', detail: `${item.title || item.externalOrderId || item.id}${item.error ? ` · ${item.error}` : ''}`, occurredAt: item.createdAt.toISOString(), href: `/admin/orders/${item.id}` })),
         ...failedEvents.map((item) => ({ kind: 'provider_event_failed' as const, id: item.id, title: '支付服务商事件失败', detail: `${item.type} · ${item.externalEventId}${item.error ? ` · ${item.error}` : ''}`, occurredAt: item.createdAt.toISOString(), href: item.providerId === 'psp-afdian' ? '/admin/orders?tab=events&status=failed' : '/admin/logs?tab=tasks' })),
         ...deadLetters.map((item) => ({ kind: 'dead_letter' as const, id: item.id, title: '队列消息进入死信', detail: `${item.queueName} · ${item.messageId}${item.error ? ` · ${item.error}` : ''}`, occurredAt: item.createdAt.toISOString(), href: '/admin/logs?tab=tasks' })),
         ...failedOutbox.map((item) => ({ kind: 'outbox_failed' as const, id: item.id, title: '事务消息发布失败', detail: `${item.eventType} → ${item.destination}${item.error ? ` · ${item.error}` : ''}`, occurredAt: item.createdAt.toISOString(), href: '/admin/logs?tab=tasks' })),
+        ...failedPurchases.map((item) => ({ kind: 'project_event_failed' as const, id: item.id, title: `“${item.projectName}”没有收到购买通知`, detail: item.error ? `${item.error}。${deliveryAdvice(item.error)}` : '多次通知都没有成功，需要重新通知。', occurredAt: item.createdAt.toISOString(), href: `/admin/projects/${encodeURIComponent(item.projectId)}/events` })),
       ].sort((left, right) => Date.parse(right.occurredAt) - Date.parse(left.occurredAt)).slice(0, 8)
 
       return NextResponse.json({

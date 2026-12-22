@@ -148,12 +148,12 @@ export async function POST(request: Request) {
     const code = String(body.code || '').trim().toUpperCase()
     const name = String(body.name || '').trim()
     const benefit = parseBenefitInput(body)
-    if (!/^[A-Z0-9][A-Z0-9._-]{1,63}$/.test(code)) return NextResponse.json({ error: 'SKU 编码需为 2–64 位大写字母、数字、点、横线或下划线' }, { status: 400 })
-    if (!name) return NextResponse.json({ error: '请输入 SKU 名称' }, { status: 400 })
+    if (!/^[A-Z0-9][A-Z0-9._-]{1,63}$/.test(code)) return NextResponse.json({ error: '商品编码需为 2–64 位大写字母、数字、点、横线或下划线' }, { status: 400 })
+    if (!name) return NextResponse.json({ error: '请输入商品名称' }, { status: 400 })
     if (!benefit.ok) return NextResponse.json({ error: benefit.error }, { status: 400 })
     if (benefit.value.projectId && !await projectExists(benefit.value.projectId)) return NextResponse.json({ error: '项目不存在' }, { status: 400 })
     const [sameCode] = await db.select({ id: skus.id }).from(skus).where(eq(skus.code, code)).limit(1)
-    if (sameCode) return NextResponse.json({ error: 'SKU 编码已存在' }, { status: 409 })
+    if (sameCode) return NextResponse.json({ error: '商品编码已存在' }, { status: 409 })
     const [created] = await db.insert(skus).values({ id: randomUUID(), code, name, description: String(body.description || '').trim(), ...benefit.value, active: body.active !== false }).returning()
     await recordActivity({ actorId, action: 'sku.created', resourceType: 'sku', resourceId: created.id, detail: `${created.code} ${created.name}` })
     return NextResponse.json({ sku: created })
@@ -162,7 +162,7 @@ export async function POST(request: Request) {
     const requestedCount = parsePositiveInteger(body.count, 1)
     if (!requestedCount || requestedCount > 1000) return NextResponse.json({ error: '数量需为 1–1000' }, { status: 400 })
     const [sku] = await db.select().from(skus).where(and(eq(skus.id, String(body.skuId || '')), eq(skus.active, true))).limit(1)
-    if (!sku) return NextResponse.json({ error: '请选择有效 SKU' }, { status: 400 })
+    if (!sku) return NextResponse.json({ error: '请选择在售的商品' }, { status: 400 })
     const values = Array.from({ length: requestedCount }, () => ({
       id: randomUUID(), code: `ACCS-${randomBytes(3).toString('hex').toUpperCase()}-${randomBytes(3).toString('hex').toUpperCase()}`,
       kind: sku.kind, planId: sku.planId, credits: sku.credits,
@@ -272,7 +272,7 @@ export async function PATCH(request: Request) {
     if (!skuId || !/^[A-Z0-9][A-Z0-9._-]{1,63}$/.test(code) || !name || !benefit.ok) return NextResponse.json({ error: benefit.ok ? 'SKU 信息不完整' : benefit.error }, { status: 400 })
     if (benefit.value.projectId && !await projectExists(benefit.value.projectId)) return NextResponse.json({ error: '项目不存在' }, { status: 400 })
     const [sameCode] = await db.select({ id: skus.id }).from(skus).where(and(eq(skus.code, code), not(eq(skus.id, skuId)))).limit(1)
-    if (sameCode) return NextResponse.json({ error: 'SKU 编码已存在' }, { status: 409 })
+    if (sameCode) return NextResponse.json({ error: '商品编码已存在' }, { status: 409 })
     const [updated] = await db.update(skus).set({ code, name, description: String(body.description || '').trim(), ...benefit.value, active: body.active !== false, updatedAt: new Date() }).where(eq(skus.id, skuId)).returning()
     if (!updated) return NextResponse.json({ error: 'SKU 不存在' }, { status: 404 })
     await recordActivity({ actorId, action: 'sku.updated', resourceType: 'sku', resourceId: updated.id, detail: `${updated.code} ${updated.name}` })

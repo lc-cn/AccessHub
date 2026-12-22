@@ -10,7 +10,7 @@ import { Card, DetailSkeleton, Figures, PageHeader } from './page'
 import { Badge, deliveryStatuses, StatusBadge } from './status'
 import { DataTable, NameCell } from './table'
 
-const attentionKinds = { delivery_unknown: '核对私信', provider_event_failed: '付款通知失败', dead_letter: '后台任务失败', outbox_failed: '内部消息失败' }
+const attentionKinds = { delivery_unknown: '核对私信', provider_event_failed: '付款通知失败', dead_letter: '后台任务失败', outbox_failed: '内部消息失败', project_event_failed: '购买通知失败' }
 
 export function OverviewPage() {
   const { data, error, reload } = useApi<AdminOverviewData>('/api/admin/overview')
@@ -23,7 +23,7 @@ export function OverviewPage() {
       <section aria-labelledby="attention-title" data-tone={operations.totalAttention ? 'coral' : 'moss'} className="soft-card overflow-hidden">
         <div className="flex items-center justify-between gap-3 px-5 py-4"><h2 id="attention-title" className="text-base font-semibold">需要处理</h2>{operations.totalAttention > 0 && <Badge tone="danger">{formatNumber(operations.totalAttention)} 项</Badge>}</div>
         {data.attention.length ? <><ul className="divide-y divide-border border-t border-border">{data.attention.map((item) => <li key={`${item.kind}:${item.id}`}><Link href={item.href} className="group flex min-h-14 items-center gap-4 px-5 py-2.5 -outline-offset-2! hover:bg-muted/50"><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="text-sm font-medium">{item.title}</span><Badge tone={item.kind === 'delivery_unknown' ? 'warning' : 'danger'}>{attentionKinds[item.kind]}</Badge></span><span className="mt-0.5 block truncate text-xs text-muted-foreground">{item.detail}</span></span><time dateTime={item.occurredAt} title={formatFull(item.occurredAt)} className="shrink-0 text-xs tabular-nums text-muted-foreground max-sm:hidden">{formatTime(item.occurredAt)}</time><ArrowRight size={15} aria-hidden className="shrink-0 text-muted-foreground group-hover:text-primary"/></Link></li>)}</ul>
-          {operations.totalAttention > data.attention.length && <p className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-5 py-3 text-sm text-muted-foreground">只显示最近 {data.attention.length} 项。查看全部：<Link href="/admin/orders?status=attention" className="rounded text-primary underline-offset-4 hover:underline">订单</Link><Link href="/admin/orders?tab=events&status=failed" className="rounded text-primary underline-offset-4 hover:underline">付款通知</Link><Link href="/admin/logs?tab=tasks" className="rounded text-primary underline-offset-4 hover:underline">失败任务</Link></p>}</>
+          {operations.totalAttention > data.attention.length && <p className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-5 py-3 text-sm text-muted-foreground">只显示最近 {data.attention.length} 项。查看全部：<Link href="/admin/orders?status=attention" className="rounded text-primary underline-offset-4 hover:underline">订单</Link><Link href="/admin/orders?tab=events&status=failed" className="rounded text-primary underline-offset-4 hover:underline">付款通知</Link><Link href="/admin/logs?tab=tasks" className="rounded text-primary underline-offset-4 hover:underline">失败任务</Link><Link href="/admin/projects" className="rounded text-primary underline-offset-4 hover:underline">项目</Link></p>}</>
           : <p className="flex items-center gap-2 border-t border-border px-5 py-4 text-sm text-muted-foreground"><CircleCheck size={17} aria-hidden className="text-success"/>没有需要处理的事，订单和后台任务都正常。</p>}
       </section>
 
