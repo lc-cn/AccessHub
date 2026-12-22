@@ -29,18 +29,18 @@ the deployment finishes.
 4. Invoke one free and one billable endpoint. Only an exact upstream `200` may charge usage.
 5. Confirm both Cloudflare Workers Builds checks succeeded for the expected commit.
 
-## Disable a user
+## Suspend a user
 
-Open the user under `/admin/users`, enter a reason, and choose 停用用户. This needs a
-recent Passkey or MFA verification, and nobody can disable their own account.
+ProfileHub decides whether an account can sign in. Suspending a user in AccessHub only
+pauses their API calls and redemptions: open the user under `/admin/users`, enter a
+reason, and choose 暂停使用. This needs a recent Passkey or MFA verification.
 
-- All sessions of the user end at once, and every sign-in method is refused.
-- API keys stop working but are kept, so 恢复用户 restores integrations. Revoke a
-  leaked key separately before restoring the user.
-- Plans, Credits, and orders are kept. Plans keep expiring while the user is disabled.
-- Downstream projects see `disabled: true` with no plans or permissions when they
-  query entitlements. They are not notified.
-- The same person can still register a new account with another email or identity.
+- The gateway answers `403 user_suspended`. New API keys are refused as well.
+- Redeeming is refused and the code stays unused.
+- API keys, plans, Credits, and orders are kept, so 恢复使用 restores integrations.
+  Plans keep expiring meanwhile. Revoke a leaked key separately before resuming.
+- Downstream projects see `suspended: true` with no plans or permissions when they
+  query entitlements. Completed purchases are not revoked and no event is sent.
 
 ## Alerts
 

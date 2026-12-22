@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { and, count, desc, eq, gt, gte, isNull, lte, or, sql } from 'drizzle-orm'
-import { getSession } from '@/lib/auth'
+import { headers } from 'next/headers'
+import { auth } from '@/lib/auth'
 import { withRequestDatabase } from '@/lib/db'
 import { account, apiUsage, creditGrants, planEntitlements, projects, providerOfferMappings, skus, subscriptionPlans, user } from '@/lib/db/schema'
 import { AFDIAN_PROVIDER_ID, isAfdianOAuthConfigured } from '@/lib/afdian-oauth'
@@ -10,7 +11,7 @@ import { countEffectivePlanSubscribers } from '@/lib/plan-subscriber-counts'
 import { usagePeriodKeys } from '@/lib/usage-periods'
 
 export async function GET() {
-  const session = await getSession()
+  const session = await auth.api.getSession({ headers: await headers() })
   if (!session?.user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   return withRequestDatabase(async (db) => {
     const { today, weekStart, monthStart } = usagePeriodKeys()

@@ -1,13 +1,13 @@
 import { and, eq } from 'drizzle-orm'
 import { headers } from 'next/headers'
 import { NextResponse } from 'next/server'
-import { auth, getSession } from '@/lib/auth'
+import { auth } from '@/lib/auth'
 import { AFDIAN_PROVIDER_ID, afdianPurchaseUrl, isAfdianOAuthConfigured } from '@/lib/afdian-oauth'
 import { db } from '@/lib/db'
 import { account } from '@/lib/db/schema'
 
 export async function GET(request: Request) {
-  const session = await getSession()
+  const session = await auth.api.getSession({ headers: await headers() })
   if (!session?.user) {
     const loginUrl = new URL('/login', request.url)
     loginUrl.searchParams.set('next', '/api/afadian/purchase')

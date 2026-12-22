@@ -3,7 +3,7 @@ import { AccountError } from '@/lib/account/errors'
 import { getSession } from '@/lib/account/session'
 import { requireStrongSession } from '@/lib/account/strong-session'
 import { requireAdminActor } from '@/lib/admin-auth'
-import { parseUserStatusInput, setUserDisabled } from '@/lib/admin-user-status'
+import { parseSuspensionInput, setUserSuspended } from '@/lib/user-suspension'
 
 type Context = { params: Promise<{ id: string }> }
 
@@ -15,14 +15,14 @@ export async function PUT(request: Request, context: Context) {
     if (!current?.session) return NextResponse.json({ error: '请重新登录' }, { status: 401 })
     await requireStrongSession(current.session)
     const { id: userId } = await context.params
-    const parsed = parseUserStatusInput(await request.json().catch(() => null) ?? {})
+    const parsed = parseSuspensionInput(await request.json().catch(() => null) ?? {})
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
-    const status = await setUserDisabled({ actorId, userId, ...parsed.value })
-    if (!status) return NextResponse.json({ error: '用户不存在' }, { status: 404 })
-    return NextResponse.json({ ok: true, disabledAt: status.disabledAt })
+    const result = await setUserSuspended({ actorId, userId, ...parsed.value })
+    if (!result) return NextResponse.json({ error: '用户不存在' }, { status: 404 })
+    return NextResponse.json({ ok: true, suspendedAt: result.suspendedAt })
   } catch (error) {
     if (error instanceof AccountError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status })
-    console.error('[admin-user] failed to change user status', error)
-    return NextResponse.json({ error: '账户状态没有更改，请稍后重试' }, { status: 500 })
+    console.error('[admin-user] failed to change user suspension', error)
+    return NextResponse.json({ error: '状态没有更改，请稍后重试' }, { status: 500 })
   }
 }

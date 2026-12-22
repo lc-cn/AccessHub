@@ -1,7 +1,10 @@
-import { getSession } from '@/lib/auth.ts'
+import { auth } from '@/lib/auth.ts'
+import { headers } from 'next/headers'
 import { AccountError } from './errors.ts'
 
-export { getSession }
+export async function getSession() {
+  return auth.api.getSession({ headers: await headers() })
+}
 
 export async function requireSession() {
   const session = await getSession()

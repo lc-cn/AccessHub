@@ -92,7 +92,7 @@ export async function GET(request: Request) {
         durationValue: skus.durationValue, durationUnit: skus.durationUnit, active: skus.active,
         createdAt: skus.createdAt, updatedAt: skus.updatedAt,
       }).from(skus).leftJoin(subscriptionPlans, eq(subscriptionPlans.id, skus.planId)).leftJoin(projects, eq(projects.id, skus.projectId)).orderBy(desc(skus.updatedAt)) : Promise.resolve([]),
-      wants('users') ? db.select({ id: user.id, name: user.name, email: user.email, image: user.image, role: user.role, disabledAt: user.disabledAt, createdAt: user.createdAt }).from(user).orderBy(desc(user.createdAt)).limit(500) : Promise.resolve([]),
+      wants('users') ? db.select({ id: user.id, name: user.name, email: user.email, image: user.image, role: user.role, suspendedAt: user.suspendedAt, createdAt: user.createdAt }).from(user).orderBy(desc(user.createdAt)).limit(500) : Promise.resolve([]),
       wants('logs') ? db.select().from(activityLogs).orderBy(desc(activityLogs.createdAt)).limit(500) : Promise.resolve([]),
     ])
     const plans = planRows.map((plan) => ({

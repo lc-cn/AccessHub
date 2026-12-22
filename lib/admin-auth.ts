@@ -1,5 +1,6 @@
+import { headers } from 'next/headers'
 import { eq } from 'drizzle-orm'
-import { getSession } from '@/lib/auth'
+import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { user } from '@/lib/db/schema'
 
@@ -9,7 +10,7 @@ import { user } from '@/lib/db/schema'
  * after an administrator exists, every other account is denied by default.
  */
 export async function requireAdminActor() {
-  const session = await getSession()
+  const session = await auth.api.getSession({ headers: await headers() })
   if (!session?.user) return null
   const [admin] = await db.select({ role: user.role }).from(user).where(eq(user.id, session.user.id)).limit(1)
   if (admin?.role === 'admin') return session.user.id

@@ -1,6 +1,7 @@
+import { headers } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { and, asc, eq } from 'drizzle-orm'
-import { getSession } from '@/lib/auth'
+import { auth } from '@/lib/auth'
 import { withRequestDatabase } from '@/lib/db'
 import { apiServices, serviceApis } from '@/lib/db/schema'
 import { hasPermission, resolveUserPermissions } from '@/lib/permissions'
@@ -47,7 +48,7 @@ function isServiceCatalog(value: unknown): value is ServiceCatalogRow[] {
 }
 
 export async function GET() {
-  const session = await getSession()
+  const session = await auth.api.getSession({ headers: await headers() })
   if (!session?.user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   const [permissionSet, candidates] = await Promise.all([
     withRequestDatabase((database) => resolveUserPermissions(database, session.user.id)),

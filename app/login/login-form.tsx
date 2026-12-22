@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -13,12 +13,8 @@ import {
   TicketCheck,
   Zap,
 } from "lucide-react";
-import { ACCOUNT_DISABLED_CODE, ACCOUNT_DISABLED_MESSAGE } from "@/lib/account/disabled";
 import { authClient } from "@/lib/auth-client";
 import { useCodeSendCooldown } from "@/lib/use-code-send-cooldown";
-
-const disabledMessage = (error: object) =>
-  "code" in error && error.code === ACCOUNT_DISABLED_CODE ? ACCOUNT_DISABLED_MESSAGE : null;
 
 export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: boolean }) {
   const [pending, setPending] = useState<
@@ -39,12 +35,6 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
   const [emailMode, setEmailMode] = useState<"password" | "otp">("otp");
   const otpCooldown = useCodeSendCooldown("sign-in");
 
-  // The OAuth callback returns here with an error code when sign-in fails.
-  useEffect(() => {
-    const code = new URLSearchParams(window.location.search).get("error");
-    if (code) setError(disabledMessage({ code }) ?? "第三方登录没有完成，请重试或换一种方式。");
-  }, []);
-
   const destination = () => {
     const next = new URLSearchParams(window.location.search).get("next");
     return next?.startsWith("/") && !next.startsWith("//")
@@ -58,11 +48,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
     const next = new URLSearchParams(window.location.search).get("next");
     const callbackURL =
       next?.startsWith("/") && !next.startsWith("//") ? next : "/";
-    const result = await authClient.signIn.social({
-      provider,
-      callbackURL,
-      errorCallbackURL: `/login${next ? `?next=${encodeURIComponent(callbackURL)}` : ""}`,
-    });
+    const result = await authClient.signIn.social({ provider, callbackURL });
     if (result?.error) {
       setError(
         provider === "profilehub"
@@ -87,7 +73,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
       callbackURL,
     });
     if (result.error) {
-      setError(disabledMessage(result.error) ?? "邮箱或密码不正确，或邮箱尚未完成验证。");
+      setError("邮箱或密码不正确，或邮箱尚未完成验证。");
       setPending(null);
     }
   };
@@ -120,7 +106,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
       name: email.split("@")[0] || "新用户",
     });
     if (result.error) {
-      setError(disabledMessage(result.error) ?? "验证码错误或已失效。");
+      setError("验证码错误或已失效。");
       setPending(null);
       return;
     }
@@ -132,7 +118,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
     setError("");
     const result = await authClient.signIn.passkey();
     if (result.error) {
-      setError(disabledMessage(result.error) ?? "未能使用 Passkey 登录，请确认浏览器支持并重试。");
+      setError("未能使用 Passkey 登录，请确认浏览器支持并重试。");
       setPending(null);
       return;
     }
