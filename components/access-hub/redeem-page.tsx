@@ -26,10 +26,10 @@ export function RedeemPage({ onChanged }: { onChanged: () => Promise<void> }) {
 
   const check = useCallback(async (input: string) => {
     const value = normalizeRedeemCode(input)
-    if (!value) return setProblem({ text: '请输入兑换码' })
+    if (!value) { setProblem({ text: '请输入兑换码' }); return false }
     setCode(value); setPending(true); setProblem(null)
-    try { setStep({ name: 'confirm', preview: await post<RedeemPreview>('/api/redeem/preview', { code: value }) }) }
-    catch (error) { setProblem(problemOf(error)) }
+    try { setStep({ name: 'confirm', preview: await post<RedeemPreview>('/api/redeem/preview', { code: value }) }); return true }
+    catch (error) { setStep({ name: 'enter' }); setProblem(problemOf(error)); return false }
     finally { setPending(false) }
   }, [])
 
@@ -55,9 +55,10 @@ export function RedeemPage({ onChanged }: { onChanged: () => Promise<void> }) {
       await onChanged()
     } catch (error) {
       const problem = problemOf(error)
-      // Show the account that is signed in now, together with why the confirmation is back.
-      if (problem.code === 'account_changed') { await check(preview.code); await onChanged() }
-      setProblem(problem)
+      if (problem.code !== 'account_changed') return setProblem(problem)
+      // Show the account that is signed in now and why the confirmation is back, or why that account cannot redeem.
+      if (await check(preview.code)) setProblem(problem)
+      await onChanged()
     } finally { setPending(false) }
   }
   const restart = () => { setCode(''); setProblem(null); setStep({ name: 'enter' }) }
