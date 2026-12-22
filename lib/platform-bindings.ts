@@ -1,3 +1,5 @@
+import { findPrivateService } from './private-services.ts'
+
 export type ServiceBinding = { fetch(request: Request): Promise<Response> }
 export type CommerceQueue = {
   send(message: unknown, options?: { contentType?: 'json'; delaySeconds?: number }): Promise<void>
@@ -8,6 +10,8 @@ export type CacheNamespace = {
   delete(key: string): Promise<void>
 }
 
+// Bindings carried by the Cloudflare edge bridge. Private services on the Node
+// deployment are declared with PRIVATE_SERVICES and need no entry here.
 const BINDINGS = new Set(['QQSIGN', 'PROFILEHUB_EGRESS'])
 const MAX_BINDING_BODY_BYTES = 64 * 1024
 
@@ -22,7 +26,7 @@ function bridgeConfig() {
   return { url, secret }
 }
 
-async function bridgePost(path: string, payload: unknown): Promise<Response> {
+async function bridgePost(path: string, payload: unknown, signal?: AbortSignal): Promise<Response> {
   const config = bridgeConfig()
   if (!config) throw new Error('Cloudflare edge bridge is not configured')
   const response = await fetch(new URL(path, config.url), {
@@ -33,6 +37,7 @@ async function bridgePost(path: string, payload: unknown): Promise<Response> {
     },
     body: JSON.stringify(payload),
     redirect: 'manual',
+    signal,
   })
   if (response.headers.get('x-accesshub-bridge-error') === '1') {
     throw new Error(`Cloudflare edge bridge failed with HTTP ${response.status}`)
@@ -60,6 +65,23 @@ export function getServiceBinding(name: string): ServiceBinding | null {
           headers: request.headers,
           body,
           redirect: 'manual',
+          signal: request.signal,
+        })
+      },
+    }
+  }
+  const privateService = findPrivateService(name)
+  if (privateService) {
+    return {
+      async fetch(request) {
+        const source = new URL(request.url)
+        if (source.protocol !== 'https:' || !source.hostname.endsWith('.internal')) throw new Error(`Invalid ${name} request origin`)
+        return fetch(new URL(source.pathname + source.search, privateService.origin), {
+          method: request.method,
+          headers: request.headers,
+          body: request.method === 'GET' || request.method === 'HEAD' ? null : await request.arrayBuffer(),
+          redirect: 'manual',
+          signal: request.signal,
         })
       },
     }
@@ -74,7 +96,7 @@ export function getServiceBinding(name: string): ServiceBinding | null {
         method: request.method,
         headers: [...request.headers.entries()],
         body: body?.toString('base64') ?? null,
-      })
+      }, request.signal)
     },
   }
 }

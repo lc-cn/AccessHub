@@ -28,10 +28,14 @@ export class UpstreamTimeoutError extends Error {
   }
 }
 
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, controller: AbortController): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new UpstreamTimeoutError(timeoutMs)), timeoutMs)
+    timer = setTimeout(() => {
+      const error = new UpstreamTimeoutError(timeoutMs)
+      reject(error)
+      controller.abort(error)
+    }, timeoutMs)
   })
 
   try {
@@ -54,14 +58,15 @@ export async function dispatchUpstreamRequest(input: UpstreamRequest, resolveBin
 
   const binding = input.bindingName ? resolveBinding(input.bindingName) : null
   if (!binding) throw new UpstreamBindingUnavailableError(input.bindingName)
-  const request = new Request(input.url, init)
+  const controller = new AbortController()
+  const request = new Request(input.url, { ...init, signal: controller.signal })
   console.info('[upstream-binding] dispatch', {
     bindingName: input.bindingName,
     method: input.method,
     pathname: input.url.pathname,
   })
   try {
-    const response = await withTimeout(binding.fetch(request), input.timeoutMs)
+    const response = await withTimeout(binding.fetch(request), input.timeoutMs, controller)
     console.info('[upstream-binding] response', {
       bindingName: input.bindingName,
       status: response.status,

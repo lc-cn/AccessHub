@@ -162,13 +162,19 @@ function normalizeServiceBaseUrl(value: string): Result<string> {
     const url = new URL(value.trim())
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error()
     if (process.env.NODE_ENV === 'production' && url.protocol !== 'https:') return { ok: false, error: '生产环境服务 Base URL 必须使用 HTTPS' }
-    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '')
-    if (host === 'localhost' || host.endsWith('.local') || isPrivateAddress(host)) return { ok: false, error: 'Base URL 不允许指向本机或私有网络' }
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
+    if (host === 'localhost' || /\.(?:localhost|local|internal)$/.test(host) || isPrivateAddress(host)) return { ok: false, error: 'Base URL 不允许指向本机或私有网络' }
     return { ok: true, value: url.toString().replace(/\/$/, '') }
   } catch { return { ok: false, error: '请输入有效的服务 Base URL' } }
 }
 
 function isPrivateAddress(host: string) {
+  // The URL parser normalises IPv4-mapped addresses to the ::ffff:hhhh:hhhh form.
+  const mapped = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
+  if (mapped) {
+    const [high, low] = mapped.slice(1).map((part) => Number.parseInt(part, 16))
+    return isPrivateAddress([high >> 8, high & 255, low >> 8, low & 255].join('.'))
+  }
   if (isIP(host) === 6) return host === '::1' || host === '::' || host.startsWith('fc') || host.startsWith('fd') || /^fe[89ab]/.test(host)
   if (isIP(host) !== 4) return false
   const [a, b] = host.split('.').map(Number)

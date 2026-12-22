@@ -8,10 +8,17 @@ import * as schema from './schema'
 let nodePool: Pool | null = null
 
 function getNodePool() {
-  nodePool ??= new Pool({
-    connectionString: normalizeDatabaseUrl(process.env.DATABASE_URL),
-    max: 5,
-  })
+  if (!nodePool) {
+    nodePool = new Pool({
+      connectionString: normalizeDatabaseUrl(process.env.DATABASE_URL),
+      max: 5,
+      connectionTimeoutMillis: 10_000,
+      keepAlive: true,
+    })
+    // Without a listener, losing an idle connection (a database restart, for
+    // example) is an unhandled 'error' event that ends the Node process.
+    nodePool.on('error', (error) => console.error('[database] idle connection lost', error.message))
+  }
   return nodePool
 }
 

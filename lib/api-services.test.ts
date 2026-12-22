@@ -112,3 +112,12 @@ test('optional service introduction and API request metadata are validated', () 
   assert.equal(parseServiceApiInput({ ...input, accept: 'application/json\r\nx-injected: yes' }).ok, false)
   assert.equal(parseServiceApiInput({ ...input, methods: ['GET'], requestBodyExample: '{}' }).ok, false)
 })
+
+test('service base URLs cannot name a local or private address in any notation', () => {
+  const accepts = (baseUrl: string) => parseServiceInput({ code: 'example', name: 'Example', baseUrl }).ok
+  for (const host of ['[::ffff:10.0.0.1]', '[::ffff:169.254.169.254]', '[::ffff:127.0.0.1]', '[::1]', '[fd00::1]', '127.1', '0x7f.1', 'localhost', 'localhost.', 'app.localhost', 'db.internal', 'nas.local.']) {
+    assert.equal(accepts(`https://${host}/`), false, host)
+  }
+  assert.equal(accepts('https://[::ffff:8.8.8.8]/'), true)
+  assert.equal(accepts('https://api.example.com/v1'), true)
+})

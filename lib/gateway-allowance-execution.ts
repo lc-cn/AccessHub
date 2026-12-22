@@ -5,9 +5,9 @@ type AllowanceOperation<T> = {
 }
 
 /**
- * A preflight check is advisory and must never contend on the write lock.
- * The post-upstream commit remains authoritative and rechecks allowance inside
- * the same transaction that records usage.
+ * A dry run is advisory and must never contend on the write lock. A commit
+ * evaluates allowance inside the same transaction that records usage; the
+ * gateway commits before calling the upstream and refunds unbillable calls.
  */
 export function runAllowanceOperation<T>(operation: AllowanceOperation<T>) {
   return operation.commit ? operation.transaction() : operation.read()

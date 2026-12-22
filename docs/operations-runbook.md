@@ -21,7 +21,7 @@ merging code that depends on a new schema.
 
 ## Health checks after a release
 
-1. `/login` returns `200`.
+1. `/login` returns `200`, and `/api/health` returns `200` with `{"status":"ok"}`.
 2. Unauthenticated `/api/dashboard` returns `401`.
 3. Sign in and load `/dashboard`, `/services`, and `/account/security`.
 4. Invoke one free and one billable endpoint. Only an exact upstream `200` may charge usage.

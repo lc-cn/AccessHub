@@ -10,6 +10,10 @@ import { selectAllowance, type UsageSnapshot } from '@/lib/usage-allowance'
 
 type AllowanceDatabase = NodePgDatabase<typeof schema> | NodePgTransaction<typeof schema, ExtractTablesWithRelations<typeof schema>>
 
+export type AllowanceCharge =
+  | { kind: 'plan'; planId: string; usageDate: string; units: number }
+  | { kind: 'credits'; grants: Array<{ id: string; units: number }>; referenceId?: string }
+
 export type AllowanceReservation = {
   ok: true
   plan: string
@@ -19,6 +23,8 @@ export type AllowanceReservation = {
   creditsRemaining: number
   usage: UsageSnapshot | null
   units: number
+  /** What was deducted, so an unsuccessful call can be refunded exactly. Absent for free calls and dry runs. */
+  charge?: AllowanceCharge
 } | {
   ok: false
   status: 403 | 429
@@ -47,6 +53,27 @@ export function reserveApiUsage(userId: string, units = 1, referenceId?: string,
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`)
       return evaluateApiUsage(tx, userId, units, referenceId, true)
     }),
+  }))
+}
+
+/**
+ * Returns the quota or Credits taken by a reservation whose upstream call did
+ * not succeed. The per-minute count stays: it limits attempts, not successes,
+ * so a failing upstream cannot be called without bound.
+ */
+export function refundApiUsage(userId: string, charge: AllowanceCharge) {
+  return withRequestDatabase((database) => database.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`)
+    if (charge.kind === 'plan') {
+      await tx.update(apiUsage).set({ requestCount: sql`greatest(${apiUsage.requestCount} - ${charge.units}, 0)` })
+        .where(and(eq(apiUsage.userId, userId), eq(apiUsage.planId, charge.planId), eq(apiUsage.usageDate, charge.usageDate)))
+      return
+    }
+    for (const grant of charge.grants) {
+      const [restored] = await tx.update(creditGrants).set({ remainingCredits: sql`${creditGrants.remainingCredits} + ${grant.units}` })
+        .where(and(eq(creditGrants.id, grant.id), eq(creditGrants.userId, userId))).returning({ balance: creditGrants.remainingCredits })
+      if (restored) await tx.insert(creditTransactions).values({ id: randomUUID(), userId, creditGrantId: grant.id, delta: grant.units, balanceAfter: restored.balance, reason: 'api_usage_refund', referenceId: charge.referenceId })
+    }
   }))
 }
 
@@ -88,6 +115,7 @@ async function evaluateApiUsage(tx: AllowanceDatabase, userId: string, units: nu
   const selected = allowance.selected
   const lastWindowStartedAt = evaluated.at(-1)?.snapshot.todayUsage?.windowStartedAt
   let creditUsed = false
+  let charge: AllowanceCharge | undefined
 
   if (!selected) {
     const grants = await tx.select({ id: creditGrants.id, remainingCredits: creditGrants.remainingCredits }).from(creditGrants)
@@ -97,18 +125,22 @@ async function evaluateApiUsage(tx: AllowanceDatabase, userId: string, units: nu
     if (available < units) return { ok: false, status: 429, body: { error: 'usage_limit_exceeded', period: allowance.exceeded?.period, limit: allowance.exceeded?.limit, used: allowance.exceeded?.used, requiredUnits: units, creditsRemaining: available, retryAfterSeconds: allowance.exceeded ? retryAfterSeconds(allowance.exceeded.period, now, lastWindowStartedAt) : undefined } }
     let remaining = units
     if (commit) {
+      const charged: Array<{ id: string; units: number }> = []
       for (const grant of grants) {
         if (!remaining) break
         const deduction = Math.min(remaining, grant.remainingCredits)
         const balanceAfter = grant.remainingCredits - deduction
         await tx.update(creditGrants).set({ remainingCredits: balanceAfter }).where(eq(creditGrants.id, grant.id))
         await tx.insert(creditTransactions).values({ id: randomUUID(), userId, creditGrantId: grant.id, delta: -deduction, balanceAfter, reason: 'api_usage', referenceId })
+        charged.push({ id: grant.id, units: deduction })
         remaining -= deduction
       }
+      charge = { kind: 'credits', grants: charged, referenceId }
     }
     creditUsed = true
   } else if (commit) {
     const { todayUsage } = selected.snapshot
+    charge = { kind: 'plan', planId: selected.plan.planId, usageDate: today, units }
     if (todayUsage) {
       const inCurrentWindow = todayUsage.windowStartedAt > minuteStart
       await tx.update(apiUsage).set({ requestCount: todayUsage.requestCount + units, windowCount: inCurrentWindow ? todayUsage.windowCount + units : units, windowStartedAt: inCurrentWindow ? todayUsage.windowStartedAt : now }).where(eq(apiUsage.id, todayUsage.id))
@@ -120,5 +152,5 @@ async function evaluateApiUsage(tx: AllowanceDatabase, userId: string, units: nu
   const [creditTotal] = await tx.select({ total: sql<number>`coalesce(sum(${creditGrants.remainingCredits}), 0)::int`.mapWith(Number) }).from(creditGrants).where(and(eq(creditGrants.userId, userId), gt(creditGrants.remainingCredits, 0), or(isNull(creditGrants.expiresAt), gt(creditGrants.expiresAt, now))))
   const chargedUnits = commit ? units : 0
   const usage = selected ? { minute: selected.snapshot.usage.minute + chargedUnits, daily: selected.snapshot.usage.daily + chargedUnits, weekly: selected.snapshot.usage.weekly + chargedUnits, monthly: selected.snapshot.usage.monthly + chargedUnits } : null
-  return { ok: true, plan: currentPlan.planName, allowancePlan: selected?.plan.planName ?? null, allowanceSource: selected?.source ?? 'credits', creditUsed, creditsRemaining: creditTotal?.total ?? 0, usage, units }
+  return { ok: true, plan: currentPlan.planName, allowancePlan: selected?.plan.planName ?? null, allowanceSource: selected?.source ?? 'credits', creditUsed, creditsRemaining: creditTotal?.total ?? 0, usage, units, charge }
 }
