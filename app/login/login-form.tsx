@@ -14,9 +14,17 @@ import {
   Zap,
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
+import { safeNextPath } from "@/lib/safe-next-path";
 import { useCodeSendCooldown } from "@/lib/use-code-send-cooldown";
 
-export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: boolean }) {
+function signInErrorText(code: string | null) {
+  if (!code) return "";
+  return code === "account_not_linked"
+    ? "这个邮箱已有 AccessHub 账户，但还没有绑定所选的登录方式。请先用原来的方式登录，再到“账号绑定”完成绑定。"
+    : "登录没有完成，请重试。";
+}
+
+export default function LoginForm({ profileHubEnabled, signInError }: { profileHubEnabled: boolean; signInError: string | null }) {
   const [pending, setPending] = useState<
     | "profilehub"
     | "github"
@@ -28,7 +36,7 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
     | "forgot"
     | null
   >(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(signInErrorText(signInError));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
@@ -37,18 +45,19 @@ export default function LoginForm({ profileHubEnabled }: { profileHubEnabled: bo
 
   const destination = () => {
     const next = new URLSearchParams(window.location.search).get("next");
-    return next?.startsWith("/") && !next.startsWith("//")
-      ? next
-      : "/dashboard";
+    return safeNextPath(next, "/dashboard");
   };
 
   const signIn = async (provider: "github" | "afdian" | "profilehub") => {
     setPending(provider);
     setError("");
     const next = new URLSearchParams(window.location.search).get("next");
-    const callbackURL =
-      next?.startsWith("/") && !next.startsWith("//") ? next : "/";
-    const result = await authClient.signIn.social({ provider, callbackURL });
+    const callbackURL = safeNextPath(next, "/");
+    const result = await authClient.signIn.social({
+      provider,
+      callbackURL,
+      errorCallbackURL: `/login?next=${encodeURIComponent(callbackURL)}`,
+    });
     if (result?.error) {
       setError(
         provider === "profilehub"

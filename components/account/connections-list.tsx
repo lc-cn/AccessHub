@@ -39,7 +39,9 @@ export function ConnectionsList({ identities, linkError, profileHubAvailable, af
       const result = await authClient.linkSocial({ provider, callbackURL: '/account/connections', errorCallbackURL: '/account/connections' })
       if (result?.error) throw new Error(result.error.message || '开始绑定失败。')
     } catch (error) {
-      setFeedback({ tone: 'error', text: error instanceof Error ? error.message : '开始绑定失败。' })
+      const message = error instanceof Error ? error.message : '开始绑定失败。'
+      if (message.includes('近期')) { window.location.assign('/reauthenticate?next=/account/connections'); return }
+      setFeedback({ tone: 'error', text: message })
       setPending('')
     }
   }

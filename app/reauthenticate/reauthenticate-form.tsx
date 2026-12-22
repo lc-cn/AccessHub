@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Fingerprint, Mail, ShieldCheck } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
+import { safeNextPath } from "@/lib/safe-next-path";
 import { useCodeSendCooldown } from "@/lib/use-code-send-cooldown";
 
 export default function ReauthenticateForm({ email, hasPasskey }: { email: string; hasPasskey: boolean }) {
@@ -12,9 +13,7 @@ export default function ReauthenticateForm({ email, hasPasskey }: { email: strin
   const otpCooldown = useCodeSendCooldown("sign-in");
   const destination = () => {
     const next = new URLSearchParams(window.location.search).get("next");
-    return next?.startsWith("/") && !next.startsWith("//")
-      ? next
-      : "/account/security";
+    return safeNextPath(next, "/account/security");
   };
   const passkey = async () => {
     setPending("passkey");
