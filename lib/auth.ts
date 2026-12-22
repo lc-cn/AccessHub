@@ -15,7 +15,7 @@ import { AUTH_IP_ADDRESS_HEADERS, getAccountAuthPolicy } from '@/lib/account/aut
 import { requireStrongSessionForAuthApi } from '@/lib/account/strong-session'
 import { recordSecurityEventBestEffort } from '@/lib/account/security-events'
 import { ensureDefaultApiKey } from '@/lib/api-keys'
-import { codeDeliveryPlugin, trackCodeDelivery } from '@/lib/code-delivery-plugin'
+import { codeDeliveryPlugin, deliverVerificationLink, trackCodeDelivery } from '@/lib/code-delivery-plugin'
 import { strongAuthenticationPlugin } from '@/lib/auth-assurance-plugin'
 import { CLOSED_AUTH_PATHS, signInMethodPolicyPlugin } from '@/lib/sign-in-method-policy-plugin'
 import { getServiceBinding } from '#accesshub-platform-bindings'
@@ -71,9 +71,11 @@ return betterAuth({
   },
   emailVerification: {
     sendVerificationEmail: emailReady
-      ? async ({ user, url }, _request) => {
-          await sendVerificationEmail(user.email, url)
-          await recordSecurityEventBestEffort({ actorId: user.id, action: 'account.email.verification_sent' })
+      ? async ({ user, url }, request) => {
+          await deliverVerificationLink(() => hasSession(request), async () => {
+            await sendVerificationEmail(user.email, url)
+            await recordSecurityEventBestEffort({ actorId: user.id, action: 'account.email.verification_sent' })
+          })
         }
       : undefined,
     sendOnSignUp: false,
@@ -172,6 +174,10 @@ export const auth = {
   get api() { return getAuth().api },
   get $context() { return getAuth().$context },
   get options() { return getAuth().options },
+}
+
+async function hasSession(request: Request | undefined): Promise<boolean> {
+  return Boolean(request && await auth.api.getSession({ headers: request.headers }))
 }
 
 export async function getSession() { return auth.api.getSession({ headers: await headers() }) }
