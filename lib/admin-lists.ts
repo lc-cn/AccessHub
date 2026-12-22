@@ -59,12 +59,12 @@ async function readPage<T>(query: AdminListQuery, readCounts: () => PromiseLike<
   const counts: Record<string, number> = { all: 0 }
   for (const row of rows) { counts[row.status ?? ''] = row.count; counts.all += row.count }
   for (const [name, members] of Object.entries(statuses)) counts[name] = members.reduce((sum, member) => sum + (counts[member] ?? 0), 0)
-  return { items, total: query.status ? counts[query.status] ?? 0 : counts.all, page: query.page, pageSize: adminListPageSize, counts }
+  return { items, total: !query.status ? counts.all : Object.hasOwn(counts, query.status) ? counts[query.status] : 0, page: query.page, pageSize: adminListPageSize, counts }
 }
 
 const count = sql<number>`count(*)::int`.mapWith(Number)
 const byStatus = (column: SQL | AnyPgColumn, status: string, groups: Record<string, string[]> = {}) =>
-  !status ? undefined : groups[status] ? or(...groups[status].map((member) => sql`${column} = ${member}`)) : sql`${column} = ${status}`
+  !status ? undefined : Object.hasOwn(groups, status) ? or(...groups[status].map((member) => sql`${column} = ${member}`)) : sql`${column} = ${status}`
 
 /** A suspended user keeps the role, so the role and the suspension can both be filtered. */
 const userState = sql<string>`${user.role} || case when ${user.suspendedAt} is null then '' else ':suspended' end`

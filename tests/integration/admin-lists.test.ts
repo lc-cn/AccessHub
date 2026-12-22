@@ -70,6 +70,8 @@ test('finds suspended users, who keep their role', async () => {
 test('searches wildcard characters literally and ignores unknown sort columns', async () => {
   assert.deepEqual(ids(await read('users', 'q=%25_&sort=password')), ['percent'])
   assert.equal((await read('users', 'sort=constructor')).items[0].id, 'u45')
+  const unknown = await read('users', 'status=constructor')
+  assert.deepEqual([unknown.total, unknown.items], [0, []])
 })
 
 test('derives where each order stands', async () => {
