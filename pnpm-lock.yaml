@@ -32,6 +32,9 @@ importers:
       drizzle-orm:
         specifier: ^0.45.2
         version: 0.45.2(@cloudflare/workers-types@5.20260916.1)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.0)
+      jose:
+        specifier: 6.2.3
+        version: 6.2.3
       lucide-react:
         specifier: ^1.16.0
         version: 1.17.0(react@19.3.0)
