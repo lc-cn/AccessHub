@@ -31,7 +31,7 @@ const actions: Record<string, string> = {
   'order.received': '收到订单', 'order.retried': '重新处理了订单', 'order.delivery_reconciled_sent': '确认私信已送达', 'order.delivery_reconciled_retry': '安排重新发送私信',
   'permission.created': '新建了 API 权益', 'permission.updated': '修改了 API 权益', 'plan.created': '新建了计划', 'plan.updated': '修改了计划', 'plan.benefits_updated': '调整了计划的 API 权益',
   'project.credentials_issued': '生成了项目凭据', 'project_purchase.revoked': '撤销了项目购买', 'provider_mapping.saved': '保存了渠道商品', 'provider_mapping.deleted': '删除了渠道商品',
-  'sku.created': '新建了商品', 'sku.updated': '修改了商品', 'subscription.transitioned': '更改了订阅状态', 'user.suspended': '暂停了用户的使用', 'user.resumed': '恢复了用户的使用', 'user.api_key.revoked': '撤销了用户的 API Key', 'user.credits.granted': '补发了 Credits', 'user.entitlement.granted': '补发了计划',
+  'sku.created': '新建了商品', 'sku.updated': '修改了商品', 'subscription.transitioned': '更改了订阅状态', 'user.account_disabled': 'ProfileHub 停用了账号', 'user.account_restored': '账号恢复了登录', 'user.suspended': '暂停了用户的使用', 'user.resumed': '恢复了用户的使用', 'user.api_key.revoked': '撤销了用户的 API Key', 'user.credits.granted': '补发了 Credits', 'user.entitlement.granted': '补发了计划',
 }
 const resources: Record<string, { label: string }> = {
   account: { label: '账号' }, user: { label: '用户' }, order: { label: '订单' }, redeem_code: { label: '兑换码' }, subscription: { label: '订阅' }, subscription_plan: { label: '计划' }, permission: { label: 'API 权益' }, sku: { label: '商品' },
