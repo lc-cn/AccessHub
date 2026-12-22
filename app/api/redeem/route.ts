@@ -2,8 +2,9 @@ import { after, NextResponse } from 'next/server'
 import { eq, and, gt, isNull, or } from 'drizzle-orm'
 import { randomUUID } from 'crypto'
 import { auth } from '@/lib/auth'
+import { planLabel } from '@/lib/plan-tier'
 import { db } from '@/lib/db'
-import { activityLogs, creditGrants, creditTransactions, orders, planEntitlements, redeemCodes, subscriptionEvents, subscriptionPlans, subscriptions } from '@/lib/db/schema'
+import { activityLogs, creditGrants, creditTransactions, orders, planEntitlements, projects, redeemCodes, subscriptionEvents, subscriptionPlans, subscriptions } from '@/lib/db/schema'
 import { headers } from 'next/headers'
 import { entitlementExpiresAt, type EntitlementUnit } from '@/lib/entitlements'
 import { transitionSubscription } from '@/lib/subscription-service'
@@ -60,8 +61,8 @@ export async function POST(request: Request) {
     if (item.orderId) await tx.update(orders).set({ userId: session.user.id, updatedAt: now }).where(and(eq(orders.id, item.orderId), isNull(orders.userId)))
     const outboxEventId = expiresAt ? await enqueueSubscriptionPeriod(tx, { subscriptionId, periodEnd: expiresAt }) : null
     await tx.insert(activityLogs).values({ id: randomUUID(), actorId: session.user.id, action: 'code.redeemed', resourceType: 'redeem_code', resourceId: item.id, detail: `plan:${item.planId}` })
-    const [plan] = await tx.select({ name: subscriptionPlans.name }).from(subscriptionPlans).where(eq(subscriptionPlans.id, item.planId)).limit(1)
-    return { status: 200, body: { ok: true, kind: 'plan', plan: plan?.name, expiresAt: expiresAt?.toISOString() ?? null }, outboxEventId }
+    const [plan] = await tx.select({ name: subscriptionPlans.name, projectName: projects.name }).from(subscriptionPlans).leftJoin(projects, eq(projects.id, subscriptionPlans.projectId)).where(eq(subscriptionPlans.id, item.planId)).limit(1)
+    return { status: 200, body: { ok: true, kind: 'plan', plan: plan && planLabel(plan.name, plan.projectName), expiresAt: expiresAt?.toISOString() ?? null }, outboxEventId }
   })
   let result: Awaited<typeof redemption>
   try { result = await redemption } catch (error) {

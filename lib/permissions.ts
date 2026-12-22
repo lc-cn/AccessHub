@@ -1,11 +1,14 @@
-import { and, eq, gt, isNull, lte, or } from 'drizzle-orm'
+import { and, eq, isNotNull, or } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import * as schema from './db/schema.ts'
 import { planEntitlements, planPermissionGrants, subscriptionPlans, user } from './db/schema.ts'
+import { activeEntitlementOf } from './plan-policies.ts'
+import { planCovers } from './plan-scopes.ts'
 
 type Database = NodePgDatabase<typeof schema>
 
-export type PermissionSet = { all: boolean; ids: Set<string> }
+/** Permission IDs with the scopes of the plans that grant them; null is a shared plan. */
+export type PermissionSet = { all: boolean; grants: Map<string, Set<string | null>> }
 
 export function parsePermissionInput(body: Record<string, unknown>) {
   const code = String(body.code || '').trim().toLowerCase()
@@ -20,22 +23,20 @@ export function parsePermissionInput(body: Record<string, unknown>) {
 
 export async function resolveUserPermissions(database: Database, userId: string): Promise<PermissionSet> {
   const [account] = await database.select({ role: user.role }).from(user).where(eq(user.id, userId)).limit(1)
-  if (account?.role === 'admin') return { all: true, ids: new Set() }
+  if (account?.role === 'admin') return { all: true, grants: new Map() }
 
-  const now = new Date()
-  const grants = await database.selectDistinct({ permissionId: planPermissionGrants.permissionId })
+  const rows = await database.selectDistinct({ permissionId: planPermissionGrants.permissionId, projectId: subscriptionPlans.projectId })
     .from(planPermissionGrants)
     .innerJoin(subscriptionPlans, eq(subscriptionPlans.id, planPermissionGrants.planId))
-    .leftJoin(planEntitlements, and(
-      eq(planEntitlements.planId, planPermissionGrants.planId),
-      eq(planEntitlements.userId, userId),
-      lte(planEntitlements.startsAt, now),
-      or(isNull(planEntitlements.expiresAt), gt(planEntitlements.expiresAt, now)),
-    ))
-    .where(or(eq(subscriptionPlans.isDefault, true), eq(planEntitlements.userId, userId)))
-  return { all: false, ids: new Set(grants.map((grant) => grant.permissionId)) }
+    .leftJoin(planEntitlements, and(eq(planEntitlements.planId, planPermissionGrants.planId), activeEntitlementOf(userId, new Date())))
+    .where(or(eq(subscriptionPlans.isDefault, true), isNotNull(planEntitlements.id)))
+  const grants: PermissionSet['grants'] = new Map()
+  for (const { permissionId, projectId } of rows) grants.set(permissionId, (grants.get(permissionId) ?? new Set()).add(projectId))
+  return { all: false, grants }
 }
 
-export function hasPermission(permissionSet: PermissionSet, requiredPermissionId: string | null) {
-  return requiredPermissionId == null || permissionSet.all || permissionSet.ids.has(requiredPermissionId)
+/** Whether the user may call a service that belongs to `projectId` and requires this permission. */
+export function hasPermission(permissionSet: PermissionSet, requiredPermissionId: string | null, projectId: string | null) {
+  if (requiredPermissionId == null || permissionSet.all) return true
+  return [...permissionSet.grants.get(requiredPermissionId) ?? []].some((scope) => planCovers(scope, projectId))
 }

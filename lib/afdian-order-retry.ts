@@ -12,7 +12,7 @@ const MAX_DELIVERY_ATTEMPTS = 20
  */
 export async function retryFailedAfdianOrders(dependencies: FulfillmentDependencies = {}, limit = 5) {
   const now = new Date()
-  const [orderIds, messageIds] = await Promise.all([claimOrders(now, limit), claimMessages(now, limit)])
+  const [orderIds, messageIds] = await Promise.all([claimOrders(now, limit), claimMessages(now, limit), giveUpInterruptedMessages(now)])
   const outcomes = await Promise.all([
     ...orderIds.map((id) => settle(async () => {
       await fulfillAfdianProviderEvent(id, dependencies)
@@ -74,6 +74,15 @@ async function claimMessages(now: Date, limit: number) {
   const claimed = await db.update(orders).set({ updatedAt: now }).where(and(inArray(orders.id, candidates.map((item) => item.orderId)), due)).returning({ id: orders.id })
   const claimedIds = new Set(claimed.map((item) => item.id))
   return candidates.filter((item) => claimedIds.has(item.orderId)).map((item) => item.eventId)
+}
+
+/** A process that died while sending leaves no result, so an administrator has to check the conversation. */
+async function giveUpInterruptedMessages(now: Date) {
+  await db.update(orders).set({ deliveryStatus: 'unknown', deliveryLastError: '私信发送过程中断，结果未知', updatedAt: now }).where(and(
+    eq(orders.providerId, 'psp-afdian'),
+    eq(orders.deliveryStatus, 'sending'),
+    lt(orders.updatedAt, new Date(now.getTime() - ORDER_RETRY_DELAY_MS)),
+  ))
 }
 
 /** Whether the buyer has the codes, or needs none. The cause of a failure is stored with the order. */

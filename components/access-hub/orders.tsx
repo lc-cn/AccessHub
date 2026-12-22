@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, CheckCircle2, CircleAlert, Clock3, Copy, MailCheck, MessageSquareText, PackageCheck, ReceiptText, Search, TicketCheck, Webhook, Workflow } from 'lucide-react'
 import type { AdminData, Order } from './types'
 import { requestJson } from '@/lib/http-client'
+import { labelPlanNames } from '@/lib/plan-tier'
 import { useWorkspaceRefresh } from './workspace-data'
 
 type LifecycleState = 'complete' | 'processing' | 'failed' | 'unknown' | 'waiting' | 'unavailable'
@@ -21,7 +22,7 @@ export function Orders({ mode, orderId, provider = 'all' }: { mode: 'list' | 'de
     setLoading(true)
     try {
       const data = await requestJson<AdminData>(`/api/admin/${provider === 'afdian' ? 'afdian-orders' : 'orders'}`, { cache: 'no-store' })
-      setOrders(data.orders ?? [])
+      setOrders((data.orders ?? []).map((order) => ({ ...order, codes: labelPlanNames(order.codes, data.plans) })))
       setError('')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '订单读取失败')

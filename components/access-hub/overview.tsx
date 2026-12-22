@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { Activity, ArrowRight, Check, Clock3, Coins, Copy, ExternalLink, Settings2, Ticket, Users } from 'lucide-react'
-import type { DashboardData, DashboardPlan } from './types'
-import { planAction, type PlanAction } from '@/lib/plan-tier'
+import type { DashboardData, DashboardPlan, HeldProjectPlan } from './types'
+import { groupPlansByScope, planAction, planLabel, type PlanAction } from '@/lib/plan-tier'
 
 type Props = {
   dashboard: DashboardData | null
@@ -15,6 +15,9 @@ export function Overview({ dashboard, loading, copied, onCopyId, onNavigate }: P
   const user = dashboard?.user
   const plan = dashboard?.currentPlan
   const usage = dashboard?.usage ?? { daily: 0, weekly: 0, monthly: 0 }
+  const projectPlans = dashboard?.projectPlans ?? []
+  const planGroups = groupPlansByScope(dashboard?.plans ?? [])
+  const scoped = planGroups.some((group) => group.projectId !== null)
   const registrationDate = user?.createdAt ? new Intl.DateTimeFormat('zh-CN', { dateStyle: 'long' }).format(new Date(user.createdAt)) : '—'
   const expiresAt = plan?.expiresAt ? new Intl.DateTimeFormat('zh-CN').format(new Date(plan.expiresAt)) : '长期有效'
 
@@ -29,7 +32,7 @@ export function Overview({ dashboard, loading, copied, onCopyId, onNavigate }: P
     <section className="grid gap-6 xl:grid-cols-[1.25fr_.75fr]">
       <article className="rounded-[22px] bg-white p-6 shadow-[0_18px_55px_rgba(39,55,92,.06)] sm:p-7">
         <div className="flex items-end justify-between gap-4"><div><p className="text-xs font-medium tracking-wide text-[#3157d5]">用量周期</p><h3 className="mt-1 text-lg font-semibold">配额使用进度</h3><p className="mt-1 text-xs text-slate-400">周期按 UTC 自然日、周一和每月一日重置。</p></div><Clock3 size={18} className="text-slate-300"/></div>
-        <div className="mt-7 space-y-6"><UsageBar label="今日" used={usage.daily} limit={plan?.dailyLimit}/><UsageBar label="本周" used={usage.weekly} limit={plan?.weeklyLimit}/><UsageBar label="本月" used={usage.monthly} limit={plan?.monthlyLimit}/></div>
+        <div className="mt-7 space-y-6"><UsageBar label="今日" used={usage.daily} limit={plan?.dailyLimit}/><UsageBar label="本周" used={usage.weekly} limit={plan?.weeklyLimit}/><UsageBar label="本月" used={usage.monthly} limit={plan?.monthlyLimit}/></div>{plan && plan.bonusPercent > 0 && <p className="mt-4 text-[11px] text-slate-500">额度已包含同时订阅加成 +{plan.bonusPercent}%</p>}
         <div className="mt-7 flex items-center justify-between rounded-xl bg-[#f5f7fb] px-4 py-3"><span><span className="block text-xs font-medium text-slate-600">瞬时访问频率</span><span className="mt-0.5 block text-[11px] text-slate-400">滚动 60 秒窗口</span></span><strong className="font-mono text-sm text-[#3157d5]">{quotaText(plan?.rateLimit)} 次/分钟</strong></div>
         {dashboard?.defaultPlan && dashboard.defaultPlan.planId !== plan?.planId && <div className="mt-3 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3"><p className="text-xs font-medium text-[#3157d5]">已包含 {dashboard.defaultPlan.planName} 兜底额度</p><p className="mt-1 text-[11px] text-slate-500">当前计划任一周期耗尽后自动启用；今日已用 {(dashboard.defaultUsage?.daily ?? 0).toLocaleString()} / {quotaText(dashboard.defaultPlan.dailyLimit)}。</p></div>}
       </article>
@@ -40,7 +43,13 @@ export function Overview({ dashboard, loading, copied, onCopyId, onNavigate }: P
       </article>
     </section>
 
-    <section><div className="mb-4"><p className="text-xs font-medium tracking-wide text-[#3157d5]">权益阶梯</p><h3 className="mt-1 text-lg font-semibold">各订阅计划配额</h3><p className="mt-1 text-xs text-slate-400">默认计划始终包含；仅可购买比当前等级更高的计划。</p></div><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{dashboard?.plans.map((item) => <PlanTier key={item.id} plan={item} action={planAction(item, plan)} onRedeem={() => onNavigate('兑换码')}/>)}</div></section>
+    {projectPlans.length > 0 && <section><div className="mb-4"><p className="text-xs font-medium tracking-wide text-[#3157d5]">项目计划</p><h3 className="mt-1 text-lg font-semibold">已订阅的项目计划</h3><p className="mt-1 text-xs text-slate-400">只用于对应项目的服务，并先于共享计划使用。</p></div><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{projectPlans.map((item) => <ProjectPlan key={item.planId} plan={item}/>)}</div></section>}
+
+    <section><div className="mb-4"><p className="text-xs font-medium tracking-wide text-[#3157d5]">权益阶梯</p><h3 className="mt-1 text-lg font-semibold">各订阅计划配额</h3><p className="mt-1 text-xs text-slate-400">默认计划始终包含；仅可购买比当前等级更高的计划。{scoped && '各项目的计划与共享计划分别比较。'}</p></div><div className="space-y-6">{planGroups.map((group) => {
+      const included = group.plans.find((item) => item.isDefault)
+      const held = (group.projectId === null ? plan : projectPlans.find((item) => item.projectId === group.projectId)) ?? (included && { planId: included.id, rank: included.rank })
+      return <div key={group.projectId ?? 'shared'}>{scoped && <h4 className="mb-3 text-sm font-medium text-slate-600">{group.projectName ?? '共享计划'}</h4>}<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{group.plans.map((item) => <PlanTier key={item.id} plan={item} action={planAction(item, held)} onRedeem={() => onNavigate('兑换码')}/>)}</div></div>
+    })}</div></section>
 
     <section className="rounded-[22px] bg-white p-6 shadow-[0_18px_55px_rgba(39,55,92,.06)] sm:p-7">
       <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-medium tracking-wide text-slate-400">账户身份</p><h3 className="mt-1 text-lg font-semibold">调用凭据归属</h3></div><Link href="/account" className="flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1.5 text-[11px] font-medium text-slate-500 transition hover:bg-[#edf2ff] hover:text-[#3157d5]"><Settings2 size={12}/>管理账户</Link></div>
@@ -56,6 +65,10 @@ function UsageBar({ label, used, limit }: { label: string; used: number; limit: 
   const limited = limit != null && limit !== -1
   const percentage = limited ? Math.min(100, Math.round(used / limit * 100)) : 0
   return <div><div className="mb-2 flex items-baseline justify-between"><span className="text-xs font-medium text-slate-600">{label}</span><span className="font-mono text-xs text-slate-400"><strong className="font-semibold text-slate-700">{used.toLocaleString()}</strong> / {quotaText(limit)}</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full transition-[width] duration-500 ${percentage >= 90 ? 'bg-rose-500' : percentage >= 70 ? 'bg-amber-500' : 'bg-[#3157d5]'}`} style={{ width: limited ? `${percentage}%` : '4%' }}/></div></div>
+}
+
+function ProjectPlan({ plan }: { plan: HeldProjectPlan }) {
+  return <article className="rounded-[18px] bg-white p-5"><h4 className="font-semibold">{planLabel(plan.planName, plan.projectName)}</h4><p className="mt-1 text-xs text-slate-400">{plan.expiresAt ? `${new Intl.DateTimeFormat('zh-CN').format(new Date(plan.expiresAt))} 到期` : '长期有效'} · {quotaText(plan.rateLimit)} 次/分钟</p>{plan.bonusPercent > 0 && <p className="mt-1 text-[11px] text-slate-500">额度已包含同时订阅加成 +{plan.bonusPercent}%</p>}<div className="mt-5 space-y-4"><UsageBar label="今日" used={plan.usage.daily} limit={plan.dailyLimit}/><UsageBar label="本周" used={plan.usage.weekly} limit={plan.weeklyLimit}/><UsageBar label="本月" used={plan.usage.monthly} limit={plan.monthlyLimit}/></div></article>
 }
 
 function PlanTier({ plan, action, onRedeem }: { plan: DashboardPlan; action: PlanAction; onRedeem: () => void }) {

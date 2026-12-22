@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server'
 import { and, count, desc, eq, gt, gte, isNull, lte, or, sql } from 'drizzle-orm'
-import { alias } from 'drizzle-orm/pg-core'
 import { headers } from 'next/headers'
 import { auth } from '@/lib/auth'
 import { withRequestDatabase } from '@/lib/db'
-import { account, apiUsage, creditGrants, planEntitlements, providerOfferMappings, skus, subscriptionPlans, user } from '@/lib/db/schema'
+import { account, apiUsage, creditGrants, planEntitlements, projects, providerOfferMappings, skus, subscriptionPlans, user } from '@/lib/db/schema'
 import { AFDIAN_PROVIDER_ID, isAfdianOAuthConfigured } from '@/lib/afdian-oauth'
 import { afdianCheckoutUrl } from '@/lib/afdian-commerce'
+import { readDefaultPlans, readHeldPlans } from '@/lib/plan-policies'
 import { countEffectivePlanSubscribers } from '@/lib/plan-subscriber-counts'
 import { usagePeriodKeys } from '@/lib/usage-periods'
 
@@ -15,7 +15,6 @@ export async function GET() {
   if (!session?.user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   return withRequestDatabase(async (db) => {
     const { today, weekStart, monthStart } = usagePeriodKeys()
-    const dashboardPlans = alias(subscriptionPlans, 'dashboard_subscription_plans')
     const now = new Date()
     const activeAnyEntitlement = and(
       lte(planEntitlements.startsAt, now),
@@ -24,24 +23,28 @@ export async function GET() {
 
     const [rawPlanRows, [userCount], effectiveSubscriptions, purchaseMappings] = await Promise.all([
       db.select({
-        id: dashboardPlans.id,
-        name: dashboardPlans.name,
-        description: dashboardPlans.description,
-        rank: dashboardPlans.rank,
-        rateLimit: dashboardPlans.rateLimit,
-        dailyLimit: dashboardPlans.dailyLimit,
-        weeklyLimit: dashboardPlans.weeklyLimit,
-        monthlyLimit: dashboardPlans.monthlyLimit,
-        isDefault: dashboardPlans.isDefault,
+        id: subscriptionPlans.id,
+        projectId: subscriptionPlans.projectId,
+        projectName: projects.name,
+        name: subscriptionPlans.name,
+        description: subscriptionPlans.description,
+        rank: subscriptionPlans.rank,
+        rateLimit: subscriptionPlans.rateLimit,
+        dailyLimit: subscriptionPlans.dailyLimit,
+        weeklyLimit: subscriptionPlans.weeklyLimit,
+        monthlyLimit: subscriptionPlans.monthlyLimit,
+        isDefault: subscriptionPlans.isDefault,
       })
-      .from(dashboardPlans)
-      .orderBy(dashboardPlans.rank, dashboardPlans.createdAt),
+      .from(subscriptionPlans)
+      .leftJoin(projects, eq(projects.id, subscriptionPlans.projectId))
+      .orderBy(subscriptionPlans.rank, subscriptionPlans.createdAt),
       db.select({ count: count() }).from(user),
-      db.selectDistinctOn([planEntitlements.userId], { userId: planEntitlements.userId, planId: planEntitlements.planId })
+      db.select({ userId: planEntitlements.userId, planId: planEntitlements.planId })
         .from(planEntitlements)
         .innerJoin(subscriptionPlans, eq(subscriptionPlans.id, planEntitlements.planId))
         .where(activeAnyEntitlement)
-        .orderBy(planEntitlements.userId, desc(subscriptionPlans.rank), desc(planEntitlements.startsAt), sql`${planEntitlements.expiresAt} desc nulls first`),
+        .groupBy(planEntitlements.userId, planEntitlements.planId, subscriptionPlans.rank)
+        .orderBy(desc(subscriptionPlans.rank)),
       db.select({ externalOfferId: providerOfferMappings.externalOfferId, planId: skus.planId })
         .from(providerOfferMappings)
         .innerJoin(skus, eq(skus.id, providerOfferMappings.skuId))
@@ -62,32 +65,21 @@ export async function GET() {
       or(isNull(planEntitlements.expiresAt), gt(planEntitlements.expiresAt, now)),
     )
 
-    const [[userRow], [entitlement], [benefits], [creditBalance], [creditBenefits], [afdianAccount]] = await Promise.all([
+    const [[userRow], heldPlans, [benefits], [creditBalance], [creditBenefits], [afdianAccount]] = await Promise.all([
       db.select({ id: user.id, name: user.name, image: user.image, role: user.role, createdAt: user.createdAt }).from(user).where(eq(user.id, session.user.id)).limit(1),
-      db
-        .select({ planId: subscriptionPlans.id, planName: subscriptionPlans.name, rank: subscriptionPlans.rank, rateLimit: subscriptionPlans.rateLimit, dailyLimit: subscriptionPlans.dailyLimit, weeklyLimit: subscriptionPlans.weeklyLimit, monthlyLimit: subscriptionPlans.monthlyLimit, expiresAt: planEntitlements.expiresAt })
-        .from(planEntitlements)
-        .innerJoin(subscriptionPlans, eq(subscriptionPlans.id, planEntitlements.planId))
-        .where(activeEntitlement)
-        .orderBy(desc(subscriptionPlans.rank), desc(planEntitlements.startsAt), sql`${planEntitlements.expiresAt} desc nulls first`)
-        .limit(1),
+      readHeldPlans(db, session.user.id, now),
       db.select({ count: count() }).from(planEntitlements).where(activeEntitlement),
       db.select({ total: sql<number>`coalesce(sum(${creditGrants.remainingCredits}), 0)::int`.mapWith(Number) }).from(creditGrants).where(and(eq(creditGrants.userId, session.user.id), gt(creditGrants.remainingCredits, 0), or(isNull(creditGrants.expiresAt), gt(creditGrants.expiresAt, now)))),
       db.select({ count: count() }).from(creditGrants).where(and(eq(creditGrants.userId, session.user.id), gt(creditGrants.remainingCredits, 0), or(isNull(creditGrants.expiresAt), gt(creditGrants.expiresAt, now)))),
       db.select({ id: account.id }).from(account).where(and(eq(account.userId, session.user.id), eq(account.providerId, AFDIAN_PROVIDER_ID))).limit(1),
     ])
 
-    const defaultPlan = planRows.find((plan) => plan.isDefault) ?? null
-    const currentPlan = entitlement ?? (defaultPlan ? {
-      planId: defaultPlan.id,
-      planName: defaultPlan.name,
-      rank: defaultPlan.rank,
-      rateLimit: defaultPlan.rateLimit,
-      dailyLimit: defaultPlan.dailyLimit,
-      weeklyLimit: defaultPlan.weeklyLimit,
-      monthlyLimit: defaultPlan.monthlyLimit,
-      expiresAt: null,
-    } : null)
+    // The overview describes the shared plans; plans of single projects are listed apart.
+    const defaults = await readDefaultPlans(db)
+    const defaultPlan = defaults.find((plan) => plan.projectId === null) ?? null
+    const currentPlan = heldPlans.find((plan) => plan.projectId === null) ?? defaultPlan
+    const projectPlans = [...new Set(heldPlans.map((plan) => plan.projectId))].filter((projectId) => projectId !== null)
+      .map((projectId) => heldPlans.find((plan) => plan.projectId === projectId)!)
 
     const usageFor = async (planId: string | undefined) => {
       if (!planId) return { daily: 0, weekly: 0, monthly: 0 }
@@ -98,7 +90,7 @@ export async function GET() {
       }).from(apiUsage).where(and(eq(apiUsage.userId, session.user.id), eq(apiUsage.planId, planId), gte(apiUsage.usageDate, monthStart < weekStart ? monthStart : weekStart)))
       return { daily: usage?.daily ?? 0, weekly: usage?.weekly ?? 0, monthly: usage?.monthly ?? 0 }
     }
-    const [usage, defaultUsage] = await Promise.all([usageFor(currentPlan?.planId), usageFor(defaultPlan?.id)])
+    const [usage, defaultUsage, projectUsages] = await Promise.all([usageFor(currentPlan?.planId), usageFor(defaultPlan?.planId), Promise.all(projectPlans.map((plan) => usageFor(plan.planId)))])
 
     return NextResponse.json({
       authenticated: true,
@@ -111,8 +103,9 @@ export async function GET() {
       },
       currentPlan,
       usage,
-      defaultPlan: defaultPlan ? { planId: defaultPlan.id, planName: defaultPlan.name, rateLimit: defaultPlan.rateLimit, dailyLimit: defaultPlan.dailyLimit, weeklyLimit: defaultPlan.weeklyLimit, monthlyLimit: defaultPlan.monthlyLimit } : null,
+      defaultPlan,
       defaultUsage,
+      projectPlans: projectPlans.map((plan, index) => ({ ...plan, projectName: planRows.find((item) => item.id === plan.planId)?.projectName ?? null, usage: projectUsages[index] })),
       activeBenefits: (benefits?.count ?? 0) + (creditBenefits?.count ?? 0),
       creditsRemaining: creditBalance?.total ?? 0,
       afdian: { linked: Boolean(afdianAccount), oauthConfigured: isAfdianOAuthConfigured() },

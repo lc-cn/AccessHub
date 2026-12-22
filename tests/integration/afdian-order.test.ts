@@ -155,3 +155,15 @@ test('an administrator can process an old order again, but not one in progress o
   assert.equal((await orderRows('order-ancient')).length, 1)
   assert.equal(messages.sent, 1)
 })
+
+test('a message interrupted while sending becomes unknown instead of being sent again', async () => {
+  const order = paidOrder('order-interrupted')
+  await commerce.fulfillAfdianProviderEvent(await receive(order), afdian(order))
+  await database.client.query(`UPDATE "orders" SET "deliveryStatus" = 'sending' WHERE "externalOrderId" = 'order-interrupted'`)
+  await retries.retryFailedAfdianOrders()
+  assert.equal((await delivery('order-interrupted')).deliveryStatus, 'sending', 'may still be running')
+  await age('orders', 'externalOrderId', 'order-interrupted', '30 minutes')
+  await retries.retryFailedAfdianOrders()
+  assert.equal((await delivery('order-interrupted')).deliveryStatus, 'unknown')
+  assert.equal(messages.sent, 0)
+})

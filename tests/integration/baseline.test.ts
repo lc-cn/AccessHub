@@ -60,6 +60,7 @@ const DATABASE_ONLY_INDEXES = [
   'provider_offer_mappings_enabled_idx',
   'redeem_codes_order_idx',
   'subscription_events_subscription_idx',
+  'subscription_plans_name_unique',
   'subscription_plans_rank_unique',
   'subscription_plans_single_default_unique',
 ]

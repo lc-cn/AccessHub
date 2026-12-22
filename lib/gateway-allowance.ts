@@ -1,14 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, gt, gte, isNull, lte, or, sql, type ExtractTablesWithRelations } from 'drizzle-orm'
-import type { NodePgDatabase, NodePgTransaction } from 'drizzle-orm/node-postgres'
+import { and, desc, eq, gt, gte, isNull, or, sql } from 'drizzle-orm'
 import { withRequestDatabase } from '@/lib/db'
-import * as schema from '@/lib/db/schema'
-import { apiUsage, creditGrants, creditTransactions, planEntitlements, subscriptionPlans } from '@/lib/db/schema'
+import { apiUsage, creditGrants, creditTransactions } from '@/lib/db/schema'
 import { runAllowanceOperation } from '@/lib/gateway-allowance-execution'
+import { readPlanCandidates, type PlanDatabase } from '@/lib/plan-policies'
 import { retryAfterSeconds, usagePeriodKeys } from '@/lib/usage-periods'
 import { selectAllowance, type UsageSnapshot } from '@/lib/usage-allowance'
-
-type AllowanceDatabase = NodePgDatabase<typeof schema> | NodePgTransaction<typeof schema, ExtractTablesWithRelations<typeof schema>>
 
 export type AllowanceCharge =
   | { kind: 'plan'; planId: string; usageDate: string; units: number }
@@ -31,7 +28,7 @@ export type AllowanceReservation = {
   body: Record<string, unknown>
 }
 
-export function reserveApiUsage(userId: string, units = 1, referenceId?: string, options: { commit?: boolean } = {}): Promise<AllowanceReservation> {
+export function reserveApiUsage(userId: string, units = 1, referenceId?: string, options: { commit?: boolean; projectId?: string | null } = {}): Promise<AllowanceReservation> {
   if (!Number.isSafeInteger(units) || units < 0) throw new RangeError('Usage units must be a non-negative integer')
   if (units === 0) {
     return Promise.resolve({
@@ -46,12 +43,13 @@ export function reserveApiUsage(userId: string, units = 1, referenceId?: string,
     })
   }
   const commit = options.commit !== false
+  const projectId = options.projectId ?? null
   return withRequestDatabase((database) => runAllowanceOperation({
     commit,
-    read: () => evaluateApiUsage(database, userId, units, referenceId, false),
+    read: () => evaluateApiUsage(database, userId, projectId, units, referenceId, false),
     transaction: () => database.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`)
-      return evaluateApiUsage(tx, userId, units, referenceId, true)
+      return evaluateApiUsage(tx, userId, projectId, units, referenceId, true)
     }),
   }))
 }
@@ -77,21 +75,11 @@ export function refundApiUsage(userId: string, charge: AllowanceCharge) {
   }))
 }
 
-async function evaluateApiUsage(tx: AllowanceDatabase, userId: string, units: number, referenceId: string | undefined, commit: boolean): Promise<AllowanceReservation> {
+async function evaluateApiUsage(tx: PlanDatabase, userId: string, projectId: string | null, units: number, referenceId: string | undefined, commit: boolean): Promise<AllowanceReservation> {
   const now = new Date()
   const minuteStart = new Date(now.getTime() - 60_000)
   const { today, weekStart, monthStart } = usagePeriodKeys(now)
-  const planSelection = {
-    planId: subscriptionPlans.id, planName: subscriptionPlans.name, rank: subscriptionPlans.rank,
-    rateLimit: subscriptionPlans.rateLimit, dailyLimit: subscriptionPlans.dailyLimit,
-    weeklyLimit: subscriptionPlans.weeklyLimit, monthlyLimit: subscriptionPlans.monthlyLimit,
-  }
-  const [entitlement] = await tx.select(planSelection).from(planEntitlements).innerJoin(subscriptionPlans, eq(subscriptionPlans.id, planEntitlements.planId))
-    .where(and(eq(planEntitlements.userId, userId), lte(planEntitlements.startsAt, now), or(isNull(planEntitlements.expiresAt), gt(planEntitlements.expiresAt, now))))
-    .orderBy(desc(subscriptionPlans.rank), desc(planEntitlements.startsAt), sql`${planEntitlements.expiresAt} desc nulls first`).limit(1)
-  const [defaultPlan] = await tx.select(planSelection).from(subscriptionPlans).where(eq(subscriptionPlans.isDefault, true)).limit(1)
-  const currentPlan = entitlement ?? defaultPlan
-  if (!currentPlan || !defaultPlan) return { ok: false, status: 403, body: { error: 'access_policy_missing' } }
+  const plans = await readPlanCandidates(tx, userId, projectId, now)
   const loadUsage = async (planId: string) => {
     const [totals] = await tx.select({
       daily: sql<number>`coalesce(sum(${apiUsage.requestCount}) filter (where ${apiUsage.usageDate} = ${today}), 0)::int`.mapWith(Number),
@@ -103,13 +91,11 @@ async function evaluateApiUsage(tx: AllowanceDatabase, userId: string, units: nu
     return { usage, todayUsage }
   }
 
-  const candidates = entitlement && entitlement.planId !== defaultPlan.planId
-    ? [{ plan: entitlement, source: 'current_plan' as const }, { plan: defaultPlan, source: 'default_fallback' as const }]
-    : [{ plan: defaultPlan, source: 'default_plan' as const }]
   const evaluated = []
-  for (const candidate of candidates) {
-    const snapshot = await loadUsage(candidate.plan.planId)
-    evaluated.push({ ...candidate, snapshot, policy: candidate.plan, usage: snapshot.usage })
+  for (const plan of plans) {
+    const source = !plan.isDefault ? 'current_plan' as const : plans[0].isDefault ? 'default_plan' as const : 'default_fallback' as const
+    const snapshot = await loadUsage(plan.planId)
+    evaluated.push({ plan, source, snapshot, policy: plan, usage: snapshot.usage })
   }
   const allowance = selectAllowance(evaluated, units)
   const selected = allowance.selected
@@ -122,6 +108,7 @@ async function evaluateApiUsage(tx: AllowanceDatabase, userId: string, units: nu
       .where(and(eq(creditGrants.userId, userId), gt(creditGrants.remainingCredits, 0), or(isNull(creditGrants.expiresAt), gt(creditGrants.expiresAt, now))))
       .orderBy(sql`${creditGrants.expiresAt} asc nulls last`, creditGrants.createdAt)
     const available = grants.reduce((sum, grant) => sum + grant.remainingCredits, 0)
+    if (available < units && !plans.length) return { ok: false, status: 403, body: { error: 'access_policy_missing' } }
     if (available < units) return { ok: false, status: 429, body: { error: 'usage_limit_exceeded', period: allowance.exceeded?.period, limit: allowance.exceeded?.limit, used: allowance.exceeded?.used, requiredUnits: units, creditsRemaining: available, retryAfterSeconds: allowance.exceeded ? retryAfterSeconds(allowance.exceeded.period, now, lastWindowStartedAt) : undefined } }
     let remaining = units
     if (commit) {
@@ -152,5 +139,5 @@ async function evaluateApiUsage(tx: AllowanceDatabase, userId: string, units: nu
   const [creditTotal] = await tx.select({ total: sql<number>`coalesce(sum(${creditGrants.remainingCredits}), 0)::int`.mapWith(Number) }).from(creditGrants).where(and(eq(creditGrants.userId, userId), gt(creditGrants.remainingCredits, 0), or(isNull(creditGrants.expiresAt), gt(creditGrants.expiresAt, now))))
   const chargedUnits = commit ? units : 0
   const usage = selected ? { minute: selected.snapshot.usage.minute + chargedUnits, daily: selected.snapshot.usage.daily + chargedUnits, weekly: selected.snapshot.usage.weekly + chargedUnits, monthly: selected.snapshot.usage.monthly + chargedUnits } : null
-  return { ok: true, plan: currentPlan.planName, allowancePlan: selected?.plan.planName ?? null, allowanceSource: selected?.source ?? 'credits', creditUsed, creditsRemaining: creditTotal?.total ?? 0, usage, units, charge }
+  return { ok: true, plan: plans[0]?.planName ?? 'credits', allowancePlan: selected?.plan.planName ?? null, allowanceSource: selected?.source ?? 'credits', creditUsed, creditsRemaining: creditTotal?.total ?? 0, usage, units, charge }
 }

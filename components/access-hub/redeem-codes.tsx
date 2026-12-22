@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Check, Copy, Download, KeyRound, Plus, Search, Sparkles, TicketCheck } from 'lucide-react'
 import type { AdminData, RedeemCode, Sku } from './types'
 import { HttpError, requestJson } from '@/lib/http-client'
+import { labelPlanNames } from '@/lib/plan-tier'
 import { useWorkspaceRefresh } from './workspace-data'
 
 type StatusFilter = '全部' | '可使用' | '已核销' | '已过期'
@@ -39,7 +40,7 @@ export function RedeemCodes({ authenticated, isAdmin, skus, onChanged, onSignIn,
     setAdminLoading(true)
     try {
       const data = await requestJson<AdminData>('/api/admin/redeem-codes', { cache: 'no-store' })
-      setAdminData(data)
+      setAdminData({ ...data, codes: labelPlanNames(data.codes, data.plans) })
       setGenerator((current) => ({ ...current, skuId: current.skuId || data.skus.find((sku) => sku.active)?.id || '' }))
       setAdminError('')
     } catch (error) { setAdminError(error instanceof Error ? error.message : '兑换码台账读取失败，请稍后重试') }

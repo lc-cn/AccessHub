@@ -27,7 +27,7 @@ async function gateway(request: Request, context: Context) {
   const principal = apiKey ? await authenticateApiKey(apiKey) : null
   if (!principal) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: { 'www-authenticate': 'Bearer', [REQUEST_ID_HEADER]: requestId } })
   const [target] = await db.select({
-    serviceId: apiServices.id,
+    serviceId: apiServices.id, projectId: apiServices.projectId,
     transport: apiServices.transport, bindingName: apiServices.bindingName,
     baseUrl: apiServices.baseUrl, authType: apiServices.authType, authConfigEncrypted: apiServices.authConfigEncrypted,
     requiredPermissionId: apiServices.requiredPermissionId,
@@ -56,7 +56,7 @@ async function gateway(request: Request, context: Context) {
     return response
   }
   const permissionSet = await resolveUserPermissions(db, principal.userId)
-  if (!hasPermission(permissionSet, target.requiredPermissionId)) return respond(NextResponse.json({ error: 'permission_denied' }, { status: 403 }), { errorCode: 'permission_denied' })
+  if (!hasPermission(permissionSet, target.requiredPermissionId, target.projectId)) return respond(NextResponse.json({ error: 'permission_denied' }, { status: 403 }), { errorCode: 'permission_denied' })
   if (!target.methods.includes(request.method)) return respond(NextResponse.json({ error: 'method_not_allowed', expected: target.methods[0], allowed: target.methods }, { status: 405, headers: { allow: target.methods.join(', ') } }), { errorCode: 'method_not_allowed' })
 
   const prepared = await prepareUpstreamRequest(request, target.baseUrl, target.path, target.parameters as ServiceParameter[], target.authType as ServiceAuthType, target.authConfigEncrypted, target.accept)
@@ -64,7 +64,7 @@ async function gateway(request: Request, context: Context) {
   const referenceId = `service_api:${target.apiId}`
   // Reserve before calling the upstream, so concurrent calls cannot pass one
   // remaining allowance, and refund when the call turns out not to be billable.
-  const reservation = await reserveApiUsage(principal.userId, target.usageUnits, referenceId)
+  const reservation = await reserveApiUsage(principal.userId, target.usageUnits, referenceId, { projectId: target.projectId })
   if (!reservation.ok) return respond(NextResponse.json(reservation.body, { status: reservation.status }), { errorCode: String(reservation.body.error || 'allowance_rejected') })
   const refund = async () => {
     if (!reservation.charge) return true

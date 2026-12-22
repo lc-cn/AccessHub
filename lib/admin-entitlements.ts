@@ -13,6 +13,8 @@ export type SubscriptionPlanPolicyInput = {
   isDefault: boolean
 }
 
+export type PlanBonusInput = { withPlanId: string; percent: number }
+
 export type BenefitInput = {
   kind: RedeemKind
   planId: string | null
@@ -40,6 +42,22 @@ export function parseSubscriptionPlanPolicyInput(body: Record<string, unknown>, 
   if (invalidQuotaOrder(dailyLimit, weeklyLimit)) return { ok: false, error: '每周配额不能低于每日配额' }
   if (invalidQuotaOrder(dailyLimit, monthlyLimit) || invalidQuotaOrder(weeklyLimit, monthlyLimit)) return { ok: false, error: '每月配额不能低于较短周期配额' }
   return { ok: true, value: { name, description: String(body.description || '').trim(), rank, rateLimit, dailyLimit, weeklyLimit, monthlyLimit, isDefault: Boolean(body.isDefault) } }
+}
+
+/** Bonus rules of one plan; null when the request leaves them unchanged. */
+export function parsePlanBonuses(value: unknown): ParseResult<PlanBonusInput[] | null> {
+  if (value === undefined) return { ok: true, value: null }
+  if (!Array.isArray(value) || value.length > 20) return { ok: false, error: '每个计划最多设置 20 条额度加成' }
+  const bonuses: PlanBonusInput[] = []
+  for (const item of value as Array<Record<string, unknown> | null>) {
+    const withPlanId = String(item?.withPlanId || '').trim()
+    const percent = Number(item?.percent)
+    if (!withPlanId) return { ok: false, error: '请选择需要同时订阅的计划' }
+    if (!Number.isInteger(percent) || percent < 1 || percent > 1000) return { ok: false, error: '额度加成需为 1–1000 的整数百分比' }
+    if (bonuses.some((bonus) => bonus.withPlanId === withPlanId)) return { ok: false, error: '同一个计划只能设置一条额度加成' }
+    bonuses.push({ withPlanId, percent })
+  }
+  return { ok: true, value: bonuses }
 }
 
 export function parseBenefitInput(body: Record<string, unknown>, durationFallback?: { value: number; unit: EntitlementUnit }): ParseResult<BenefitInput> {

@@ -1,11 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
-import { and, asc, desc, eq, inArray, not, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, not, or, sql } from 'drizzle-orm'
 import { requireAdminActor } from '@/lib/admin-auth'
 import { recordActivity } from '@/lib/activity-log'
-import { parseBenefitInput, parseSubscriptionPlanPolicyInput } from '@/lib/admin-entitlements'
+import { parseBenefitInput, parsePlanBonuses, parseSubscriptionPlanPolicyInput, type PlanBonusInput } from '@/lib/admin-entitlements'
 import { db, withRequestDatabase } from '@/lib/db'
-import { activityLogs, apiServices, orders, payments, permissions as permissionDefinitions, planPermissionGrants, projects, providerEvents, providerOfferMappings, redeemCodes, serviceApis, skus, subscriptionPlans, subscriptions, user } from '@/lib/db/schema'
+import { activityLogs, apiServices, orders, payments, permissions as permissionDefinitions, planBonuses, planPermissionGrants, projects, providerEvents, providerOfferMappings, redeemCodes, serviceApis, skus, subscriptionPlans, subscriptions, user } from '@/lib/db/schema'
 import { legacyDurationDays, parsePositiveInteger } from '@/lib/entitlements'
 import { openServiceAuth, parseServiceApiInput, parseServiceAuthInput, parseServiceAuthUpdate, parseServiceInput, presentServiceAuth, sealServiceAuth, type ServiceAuthType } from '@/lib/api-services'
 import { subscriptionStatuses, type SubscriptionStatus } from '@/lib/subscription-state'
@@ -26,6 +26,27 @@ function serializeApiService<T extends { authType: string; authConfigEncrypted: 
   }
 }
 
+const inPlanScope = (projectId: string | null) => projectId ? eq(subscriptionPlans.projectId, projectId) : isNull(subscriptionPlans.projectId)
+
+/** Reports why a plan cannot be saved in its scope, or null. */
+async function planConflict(input: { id?: string; projectId: string | null; name: string; rank: number; bonuses: PlanBonusInput[] | null }) {
+  const others = input.id ? not(eq(subscriptionPlans.id, input.id)) : undefined
+  const clashes = await db.select({ name: subscriptionPlans.name }).from(subscriptionPlans)
+    .where(and(inPlanScope(input.projectId), others, or(eq(subscriptionPlans.name, input.name), eq(subscriptionPlans.rank, input.rank))))
+  if (clashes.some((plan) => plan.name === input.name)) return NextResponse.json({ error: '同一范围内的订阅计划名称已存在' }, { status: 409 })
+  if (clashes.length) return NextResponse.json({ error: '同一范围内的计划阶梯等级已被占用' }, { status: 409 })
+  const partnerIds = input.bonuses?.map((bonus) => bonus.withPlanId) ?? []
+  if (input.id && partnerIds.includes(input.id)) return NextResponse.json({ error: '额度加成需要选择另一个计划' }, { status: 400 })
+  if (partnerIds.length) {
+    const partners = await db.select({ id: subscriptionPlans.id, isDefault: subscriptionPlans.isDefault }).from(subscriptionPlans).where(inArray(subscriptionPlans.id, partnerIds))
+    if (partners.length !== partnerIds.length) return NextResponse.json({ error: '额度加成包含不存在的订阅计划' }, { status: 400 })
+    // A partner may have become the default later; that must not block other edits.
+    const existing = input.id ? await db.select({ withPlanId: planBonuses.withPlanId }).from(planBonuses).where(eq(planBonuses.planId, input.id)) : []
+    if (partners.some((plan) => plan.isDefault && !existing.some((bonus) => bonus.withPlanId === plan.id))) return NextResponse.json({ error: '默认计划人人都有，不能作为额度加成的条件' }, { status: 400 })
+  }
+  return null
+}
+
 async function projectExists(id: string) {
   const [project] = await db.select({ id: projects.id }).from(projects).where(eq(projects.id, id)).limit(1)
   return Boolean(project)
@@ -36,8 +57,10 @@ export async function GET(request: Request) {
   return withRequestDatabase(async (db) => {
     const section = new URL(request.url).searchParams.get('section') || 'all'
     const wants = (...names: string[]) => section === 'all' || names.includes(section)
-    const [plans, codes, mappings, orderRows, skuRows, users, logs] = await Promise.all([
+    const [planRows, bonusRows, projectRows, codes, mappings, orderRows, skuRows, users, logs] = await Promise.all([
       db.select().from(subscriptionPlans).orderBy(asc(subscriptionPlans.rank), asc(subscriptionPlans.createdAt)),
+      db.select({ planId: planBonuses.planId, withPlanId: planBonuses.withPlanId, percent: planBonuses.percent }).from(planBonuses),
+      db.select({ id: projects.id, code: projects.code, name: projects.name }).from(projects).orderBy(asc(projects.name)),
       wants('codes') ? db.select({
         id: redeemCodes.id, code: redeemCodes.code, kind: redeemCodes.kind,
         planId: redeemCodes.planId, planName: subscriptionPlans.name, credits: redeemCodes.credits,
@@ -72,6 +95,11 @@ export async function GET(request: Request) {
       wants('users') ? db.select({ id: user.id, name: user.name, email: user.email, image: user.image, role: user.role, createdAt: user.createdAt }).from(user).orderBy(desc(user.createdAt)).limit(500) : Promise.resolve([]),
       wants('logs') ? db.select().from(activityLogs).orderBy(desc(activityLogs.createdAt)).limit(500) : Promise.resolve([]),
     ])
+    const plans = planRows.map((plan) => ({
+      ...plan,
+      projectName: projectRows.find((project) => project.id === plan.projectId)?.name ?? null,
+      bonuses: bonusRows.filter((bonus) => bonus.planId === plan.id).map(({ withPlanId, percent }) => ({ withPlanId, percent })),
+    }))
     const orderCodes = orderRows.length ? await db.select({
       id: redeemCodes.id, code: redeemCodes.code, orderId: redeemCodes.orderId, kind: redeemCodes.kind,
       planId: redeemCodes.planId, planName: subscriptionPlans.name, credits: redeemCodes.credits,
@@ -99,7 +127,7 @@ export async function GET(request: Request) {
       }).from(providerEvents).where(section === 'afdian-events' ? eq(providerEvents.providerId, 'psp-afdian') : undefined).orderBy(desc(providerEvents.createdAt)).limit(500) : Promise.resolve([]),
     ])
     const [serviceRows, serviceApiRows, permissionRows, permissionGrantRows] = await Promise.all([
-      wants('services', 'permissions') ? db.select({ id: apiServices.id, code: apiServices.code, name: apiServices.name, description: apiServices.description, introduce: apiServices.introduce, transport: apiServices.transport, bindingName: apiServices.bindingName, baseUrl: apiServices.baseUrl, authType: apiServices.authType, authConfigEncrypted: apiServices.authConfigEncrypted, requiredPermissionId: apiServices.requiredPermissionId, requiredPermissionCode: permissionDefinitions.code, requiredPermissionName: permissionDefinitions.name, enabled: apiServices.enabled, createdAt: apiServices.createdAt, updatedAt: apiServices.updatedAt }).from(apiServices).leftJoin(permissionDefinitions, eq(permissionDefinitions.id, apiServices.requiredPermissionId)).orderBy(desc(apiServices.updatedAt)) : Promise.resolve([]),
+      wants('services', 'permissions') ? db.select({ id: apiServices.id, projectId: apiServices.projectId, code: apiServices.code, name: apiServices.name, description: apiServices.description, introduce: apiServices.introduce, transport: apiServices.transport, bindingName: apiServices.bindingName, baseUrl: apiServices.baseUrl, authType: apiServices.authType, authConfigEncrypted: apiServices.authConfigEncrypted, requiredPermissionId: apiServices.requiredPermissionId, requiredPermissionCode: permissionDefinitions.code, requiredPermissionName: permissionDefinitions.name, enabled: apiServices.enabled, createdAt: apiServices.createdAt, updatedAt: apiServices.updatedAt }).from(apiServices).leftJoin(permissionDefinitions, eq(permissionDefinitions.id, apiServices.requiredPermissionId)).orderBy(desc(apiServices.updatedAt)) : Promise.resolve([]),
       wants('services') ? db.select().from(serviceApis).orderBy(asc(serviceApis.serviceId), asc(serviceApis.createdAt)) : Promise.resolve([]),
       wants('services', 'permissions') ? db.select().from(permissionDefinitions).orderBy(asc(permissionDefinitions.name), asc(permissionDefinitions.code)) : Promise.resolve([]),
       wants('services', 'permissions') ? db.select({ permissionId: planPermissionGrants.permissionId, planId: planPermissionGrants.planId }).from(planPermissionGrants) : Promise.resolve([]),
@@ -110,7 +138,7 @@ export async function GET(request: Request) {
       codes: orderCodes.filter((code) => code.orderId === order.id),
       providerEvent: eventRows.find((event) => event.providerId === order.providerId && event.externalEventId === order.externalOrderId) ?? null,
     }))
-    return NextResponse.json({ plans, codes, afdianMappings: mappings, orders: fulfilledOrders, skus: skuRows, users, logs, subscriptions: subscriptionRows, payments: paymentRows, providerEvents: eventRows, services: serviceRows.map((service) => ({ ...serializeApiService(service), apis: serviceApiRows.filter((api) => api.serviceId === service.id) })), permissions: permissionCatalog, workerBindings: wants('services') ? listServiceBindings() : [], afadianWebhookConfigured: Boolean(process.env.AFDIAN_WEBHOOK_SECRET), afadianMessengerConfigured: Boolean(process.env.AFDIAN_USER_ID && process.env.AFDIAN_ADMIN_TOKEN) })
+    return NextResponse.json({ plans, projects: projectRows, codes, afdianMappings: mappings, orders: fulfilledOrders, skus: skuRows, users, logs, subscriptions: subscriptionRows, payments: paymentRows, providerEvents: eventRows, services: serviceRows.map((service) => ({ ...serializeApiService(service), apis: serviceApiRows.filter((api) => api.serviceId === service.id) })), permissions: permissionCatalog, workerBindings: wants('services') ? listServiceBindings() : [], afadianWebhookConfigured: Boolean(process.env.AFDIAN_WEBHOOK_SECRET), afadianMessengerConfigured: Boolean(process.env.AFDIAN_USER_ID && process.env.AFDIAN_ADMIN_TOKEN) })
   })
 }
 
@@ -139,21 +167,25 @@ export async function POST(request: Request) {
   if (body.type === 'plan') {
     const parsed = parseSubscriptionPlanPolicyInput(body, 60)
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
+    const bonuses = parsePlanBonuses(body.bonuses)
+    if (!bonuses.ok) return NextResponse.json({ error: bonuses.error }, { status: 400 })
     const { name, ...policy } = parsed.value
-    const [sameName] = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(eq(subscriptionPlans.name, name)).limit(1)
-    if (sameName) return NextResponse.json({ error: '订阅计划名称已存在' }, { status: 409 })
-    const [sameRank] = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(eq(subscriptionPlans.rank, policy.rank)).limit(1)
-    if (sameRank) return NextResponse.json({ error: '计划阶梯等级已被占用' }, { status: 409 })
+    const projectId = String(body.projectId || '').trim() || null
+    if (projectId && !await projectExists(projectId)) return NextResponse.json({ error: '项目不存在' }, { status: 400 })
+    const conflict = await planConflict({ projectId, name, rank: policy.rank, bonuses: bonuses.value })
+    if (conflict) return conflict
     const created = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('subscription_plans.default'))`)
-      const [existingPlan] = await tx.select({ id: subscriptionPlans.id }).from(subscriptionPlans).limit(1)
-      const isDefault = policy.isDefault || !existingPlan
-      if (isDefault) await tx.update(subscriptionPlans).set({ isDefault: false }).where(eq(subscriptionPlans.isDefault, true))
-      const [inserted] = await tx.insert(subscriptionPlans).values({ id: randomUUID(), name, ...policy, isDefault }).returning()
+      // Without a shared default plan, users have no allowance at all until they buy one.
+      const [existingPlan] = await tx.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(inPlanScope(null)).limit(1)
+      const isDefault = policy.isDefault || (!projectId && !existingPlan)
+      if (isDefault) await tx.update(subscriptionPlans).set({ isDefault: false }).where(and(eq(subscriptionPlans.isDefault, true), inPlanScope(projectId)))
+      const [inserted] = await tx.insert(subscriptionPlans).values({ id: randomUUID(), projectId, name, ...policy, isDefault }).returning()
+      if (bonuses.value?.length) await tx.insert(planBonuses).values(bonuses.value.map((bonus) => ({ id: randomUUID(), planId: inserted.id, ...bonus })))
       return inserted
     })
     await recordActivity({ actorId, action: 'plan.created', resourceType: 'subscription_plan', resourceId: created.id, detail: created.name })
-    return NextResponse.json({ plan: created })
+    return NextResponse.json({ plan: { ...created, bonuses: bonuses.value ?? [] } })
   }
   if (body.type === 'sku') {
     const code = String(body.code || '').trim().toUpperCase()
@@ -207,6 +239,7 @@ export async function POST(request: Request) {
       const [permission] = await db.select({ id: permissionDefinitions.id }).from(permissionDefinitions).where(eq(permissionDefinitions.id, parsed.value.requiredPermissionId)).limit(1)
       if (!permission) return NextResponse.json({ error: '所选权限不存在' }, { status: 400 })
     }
+    if (parsed.value.projectId && !await projectExists(parsed.value.projectId)) return NextResponse.json({ error: '项目不存在' }, { status: 400 })
     const auth = parseServiceAuthInput(parsed.value.authType, body)
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: 400 })
     const [sameCode] = await db.select({ id: apiServices.id }).from(apiServices).where(eq(apiServices.code, parsed.value.code)).limit(1)
@@ -297,6 +330,7 @@ export async function PATCH(request: Request) {
       const [permission] = await db.select({ id: permissionDefinitions.id }).from(permissionDefinitions).where(eq(permissionDefinitions.id, parsed.value.requiredPermissionId)).limit(1)
       if (!permission) return NextResponse.json({ error: '所选权限不存在' }, { status: 400 })
     }
+    if (parsed.value.projectId && !await projectExists(parsed.value.projectId)) return NextResponse.json({ error: '项目不存在' }, { status: 400 })
     const [existing] = await db.select().from(apiServices).where(eq(apiServices.id, serviceId)).limit(1)
     if (!existing) return NextResponse.json({ error: '服务不存在' }, { status: 404 })
     const [sameCode] = await db.select({ id: apiServices.id }).from(apiServices).where(and(eq(apiServices.code, parsed.value.code), not(eq(apiServices.id, serviceId)))).limit(1)
@@ -333,18 +367,24 @@ export async function PATCH(request: Request) {
   const parsed = parseSubscriptionPlanPolicyInput(body)
   if (!planId) return NextResponse.json({ error: '订阅计划不能为空' }, { status: 400 })
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
+  const bonuses = parsePlanBonuses(body.bonuses)
+  if (!bonuses.ok) return NextResponse.json({ error: bonuses.error }, { status: 400 })
   const { name, ...policy } = parsed.value
-  const [target] = await db.select({ id: subscriptionPlans.id, isDefault: subscriptionPlans.isDefault }).from(subscriptionPlans).where(eq(subscriptionPlans.id, planId)).limit(1)
+  const [target] = await db.select({ id: subscriptionPlans.id, projectId: subscriptionPlans.projectId, isDefault: subscriptionPlans.isDefault }).from(subscriptionPlans).where(eq(subscriptionPlans.id, planId)).limit(1)
   if (!target) return NextResponse.json({ error: '订阅计划不存在' }, { status: 404 })
-  const [sameName] = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(and(eq(subscriptionPlans.name, name), not(eq(subscriptionPlans.id, planId)))).limit(1)
-  if (sameName) return NextResponse.json({ error: '订阅计划名称已存在' }, { status: 409 })
-  const [sameRank] = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(and(eq(subscriptionPlans.rank, policy.rank), not(eq(subscriptionPlans.id, planId)))).limit(1)
-  if (sameRank) return NextResponse.json({ error: '计划阶梯等级已被占用' }, { status: 409 })
+  // Subscribers keep what they bought, so a plan never moves to another scope.
+  if (body.projectId !== undefined && (String(body.projectId || '').trim() || null) !== target.projectId) return NextResponse.json({ error: '计划创建后不能更换所属范围，请新建计划' }, { status: 400 })
+  const conflict = await planConflict({ id: planId, projectId: target.projectId, name, rank: policy.rank, bonuses: bonuses.value })
+  if (conflict) return conflict
   const updated = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('subscription_plans.default'))`)
-    if (body.isDefault) await tx.update(subscriptionPlans).set({ isDefault: false }).where(and(eq(subscriptionPlans.isDefault, true), not(eq(subscriptionPlans.id, planId))))
+    if (body.isDefault) await tx.update(subscriptionPlans).set({ isDefault: false }).where(and(eq(subscriptionPlans.isDefault, true), inPlanScope(target.projectId), not(eq(subscriptionPlans.id, planId))))
     const [changed] = await tx.update(subscriptionPlans).set({ name, ...policy, isDefault: target.isDefault || policy.isDefault, updatedAt: new Date() }).where(eq(subscriptionPlans.id, planId)).returning()
-    return changed
+    if (bonuses.value) {
+      await tx.delete(planBonuses).where(eq(planBonuses.planId, planId))
+      if (bonuses.value.length) await tx.insert(planBonuses).values(bonuses.value.map((bonus) => ({ id: randomUUID(), planId, ...bonus })))
+    }
+    return { ...changed, bonuses: await tx.select({ withPlanId: planBonuses.withPlanId, percent: planBonuses.percent }).from(planBonuses).where(eq(planBonuses.planId, planId)) }
   })
   await recordActivity({ actorId, action: 'plan.updated', resourceType: 'subscription_plan', resourceId: updated.id, detail: updated.name })
   return NextResponse.json({ plan: updated })

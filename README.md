@@ -4,7 +4,7 @@
 
 AccessHub 是面向 API 服务提供者的可自行部署的管理平台。管理员配置上游服务、接口和访问规则，用户在工作台获取 API Key、查看权益并测试接口；请求经过统一网关进行身份校验、权限检查、配额预留和用量结算。
 
-[部署文档](docs/cloudflare-deployment.md) · [项目接入](docs/project-integration.md) · [身份接入](docs/profilehub-oidc.md) · [领域模型](CONTEXT.md) · [Issues](https://github.com/lc-cn/AccessHub/issues) · [Apache-2.0](LICENSE)
+[部署文档](docs/cloudflare-deployment.md) · [项目接入](docs/project-integration.md) · [购买事件](docs/purchase-events.md) · [计划范围](docs/plan-scopes.md) · [身份接入](docs/profilehub-oidc.md) · [领域模型](CONTEXT.md) · [Issues](https://github.com/lc-cn/AccessHub/issues) · [Apache-2.0](LICENSE)
 
 ## 能做什么
 

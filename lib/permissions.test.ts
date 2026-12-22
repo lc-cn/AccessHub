@@ -11,9 +11,10 @@ test('normalizes permission definitions and assigned plans', () => {
 })
 
 test('allows public requirements and explicit grants while administrators bypass grants', () => {
-  const userPermissions = { all: false, ids: new Set(['permission-a']) }
-  assert.equal(hasPermission(userPermissions, null), true)
-  assert.equal(hasPermission(userPermissions, 'permission-a'), true)
-  assert.equal(hasPermission(userPermissions, 'permission-b'), false)
-  assert.equal(hasPermission({ all: true, ids: new Set() }, 'permission-b'), true)
+  const userPermissions = { all: false, grants: new Map<string, Set<string | null>>([['permission-a', new Set([null])], ['permission-p', new Set(['project-a'])]]) }
+  assert.equal(hasPermission(userPermissions, null, null), true)
+  assert.equal(hasPermission(userPermissions, 'permission-a', 'project-b'), true)
+  assert.equal(hasPermission(userPermissions, 'permission-b', null), false)
+  assert.deepEqual(['project-a', 'project-b', null].map((projectId) => hasPermission(userPermissions, 'permission-p', projectId)), [true, false, false], 'a project plan grants nothing elsewhere')
+  assert.equal(hasPermission({ all: true, grants: new Map() }, 'permission-b', null), true)
 })
