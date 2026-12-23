@@ -11,13 +11,26 @@ export function messageDeliveryAction(status: AfdianMessageStatus | undefined) {
   return 'hold' as const
 }
 
-export function afdianCheckoutUrl(planId: string) {
+/** `reference` names the buyer (lib/storefront.ts). The remark carries it too: Afdian documents that field, not `custom_order_id`. */
+export function afdianCheckoutUrl(planId: string, reference = '') {
   const url = new URL('https://afdian.com/order/create')
   url.searchParams.set('plan_id', planId)
   url.searchParams.set('product_type', '0')
-  url.searchParams.set('remark', '')
+  url.searchParams.set('remark', reference)
+  if (reference) url.searchParams.set('custom_order_id', reference)
   url.searchParams.set('affiliate_code', '')
   return url.toString()
+}
+
+const buyerReference = /\bAH-[0-9A-F]{24}\b/
+
+/** The buyer reference an order was started with. Buyers can edit the remark, so it may be missing. */
+export function orderBuyerReference(order: Record<string, unknown>) {
+  for (const field of [order.custom_order_id, order.remark]) {
+    const found = String(field ?? '').toUpperCase().match(buyerReference)?.[0]
+    if (found) return found
+  }
+  return null
 }
 
 export function orderDurationMonths(value: unknown) {

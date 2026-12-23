@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { and, eq, inArray, lt, lte, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
 import { afdianItemCount, resolveAfdianOrderGrants, resolveAfdianWebhookOffer, type AfdianOfferMapping } from '@/lib/afadian-benefits'
-import { buildRedemptionMessage, messageDeliveryAction, orderDurationMonths, type AfdianMessageStatus } from '@/lib/afdian-commerce'
+import { buildRedemptionMessage, messageDeliveryAction, orderBuyerReference, orderDurationMonths, type AfdianMessageStatus } from '@/lib/afdian-commerce'
 import { sendAfdianPrivateMessage } from '@/lib/afdian-messenger'
 import { queryAfdianOrder } from '@/lib/afdian-orders'
 import { parseAfdianWebhook, type AfdianOrderPayload, type ParsedAfdianWebhook } from '@/lib/afdian-webhook'
@@ -10,6 +10,7 @@ import { db } from '@/lib/db'
 import {
   account,
   activityLogs,
+  buyerReferences,
   externalEffectAttempts,
   orders,
   outboxEvents,
@@ -24,7 +25,9 @@ import {
 } from '@/lib/db/schema'
 import { legacyDurationDays, type EntitlementUnit, type RedeemKind } from '@/lib/entitlements'
 import { getCommerceQueue } from '#accesshub-platform-bindings'
+import { findProjectBuyer, ProjectDisabledError, recordPurchaseCompleted } from '@/lib/project-events'
 import { transitionSubscription } from '@/lib/subscription-service'
+import { assertNotSuspended, UserSuspendedError } from '@/lib/user-suspension'
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
@@ -204,7 +207,7 @@ async function completeFulfilledOrder(executor: typeof db | Transaction, provide
   const codes = await executor.select({ code: redeemCodes.code }).from(redeemCodes).where(eq(redeemCodes.orderId, order.id))
   const now = new Date()
   await executor.update(providerEvents).set({ status: 'processed', processedAt: now, nextAttemptAt: null, error: null, updatedAt: now }).where(eq(providerEvents.id, providerEventId))
-  return { providerEventId, orderId: order.id, duplicate: true, codeCount: codes.length, months: order.termMonths }
+  return { providerEventId, orderId: order.id, duplicate: true, codeCount: codes.length, months: order.termMonths, projectEventIds: [] as string[] }
 }
 
 async function fulfillVerifiedOrder(providerEventId: string, queryOrder: typeof queryAfdianOrder) {
@@ -323,6 +326,10 @@ async function fulfillVerifiedOrder(providerEventId: string, queryOrder: typeof 
       eq(account.providerId, 'afdian'),
       eq(account.accountId, identity.afdianUserId),
     )).limit(1)
+    // Only who bought it comes from the reference. What was bought and paid is Afdian's answer.
+    const reference = orderBuyerReference(order)
+    const [started] = reference ? await tx.select({ userId: buyerReferences.userId }).from(buyerReferences).where(eq(buyerReferences.reference, reference)).limit(1) : []
+    const userId = started?.userId ?? linkedAccount?.userId ?? null
     await tx.insert(orders).values({
       id: orderId,
       providerId: 'psp-afdian',
@@ -330,7 +337,7 @@ async function fulfillVerifiedOrder(providerEventId: string, queryOrder: typeof 
       externalCustomerId: identity.afdianUserId,
       externalOfferId: identity.afdianPlanId,
       externalOfferTitle: String(order.plan_title || order.title || '').trim(),
-      userId: linkedAccount?.userId || null,
+      userId,
       skuId: codes[0].skuId,
       status: 'paid',
       termMonths: identity.months,
@@ -341,16 +348,47 @@ async function fulfillVerifiedOrder(providerEventId: string, queryOrder: typeof 
     await tx.insert(payments).values({ id: randomUUID(), orderId, providerId: 'psp-afdian', externalPaymentId: identity.outTradeNo, status: 'succeeded', amount, currency: 'CNY', paidAt: new Date() })
     const planCodes = codes.flatMap(({ skuId, row }) => row.subscriptionId && row.planId ? [{ id: row.subscriptionId, planId: row.planId, skuId }] : [])
     if (planCodes.length) {
-      await tx.insert(subscriptions).values(planCodes.map((item) => ({ ...item, userId: linkedAccount?.userId || null, providerId: 'psp-afdian', status: 'pending_activation' })))
+      await tx.insert(subscriptions).values(planCodes.map((item) => ({ ...item, userId, providerId: 'psp-afdian', status: 'pending_activation' })))
       await tx.insert(subscriptionEvents).values(planCodes.map((item) => ({ id: randomUUID(), subscriptionId: item.id, type: 'payment_confirmed', toStatus: 'pending_activation', providerEventId: providerEvent.id, detail: `order:${orderId}` })))
     }
     // Codes reference both the order and their subscription, so they go last.
     await tx.insert(redeemCodes).values(values)
+    const projectEventIds = started ? await redeemForBuyer(tx, started.userId, orderId, values) : []
+    if (projectEventIds.length === values.length) await tx.update(orders).set({ deliveryStatus: 'not_requested' }).where(eq(orders.id, orderId))
     const completedAt = new Date()
     await tx.update(providerEvents).set({ status: 'processed', processedAt: completedAt, nextAttemptAt: null, error: null, updatedAt: completedAt }).where(eq(providerEvents.id, providerEvent.id))
     await tx.insert(activityLogs).values({ id: randomUUID(), action: 'order.received', resourceType: 'order', resourceId: orderId, detail: `afdian:${identity.outTradeNo}${unmappedSkuIds.length ? `；未配置映射、未发放的 SKU：${unmappedSkuIds.join('、')}` : ''}` })
-    return { providerEventId, orderId, duplicate: false, codeCount: values.length, months: identity.months }
+    return { providerEventId, orderId, duplicate: false, codeCount: values.length, months: identity.months, projectEventIds }
   })
+}
+
+/**
+ * Redeems the project products of an order for the user who started it here. When that is not
+ * possible now, the codes stay unused and are sent to the buyer like those of any other order.
+ */
+async function redeemForBuyer(tx: Transaction, userId: string, orderId: string, codes: Array<{ id: string; kind: string; skuId: string; projectId: string | null; externalProduct: string | null; durationValue: number }>) {
+  const products = codes.filter((code) => code.kind === 'external')
+  if (!products.length) return []
+  try {
+    // A savepoint: a refusal must not undo the order itself.
+    return await tx.transaction(async (inner) => {
+      await assertNotSuspended(inner, userId)
+      const buyer = await findProjectBuyer(inner, userId)
+      if (!buyer) return []
+      const events: string[] = []
+      const now = new Date()
+      for (const code of products) {
+        const event = await recordPurchaseCompleted(inner, { grantId: code.id, skuId: code.skuId, projectId: code.projectId!, product: code.externalProduct!, orderId, months: code.durationValue, buyer })
+        await inner.update(redeemCodes).set({ redeemedAt: now, redeemedBy: userId }).where(eq(redeemCodes.id, code.id))
+        await inner.insert(activityLogs).values({ id: randomUUID(), actorId: userId, action: 'code.redeemed', resourceType: 'redeem_code', resourceId: code.id, detail: `project:${event.projectCode}:${code.externalProduct}` })
+        events.push(event.id)
+      }
+      return events
+    })
+  } catch (error) {
+    if (error instanceof UserSuspendedError || error instanceof ProjectDisabledError) return []
+    throw error
+  }
 }
 
 export async function deliverAfdianProviderEvent(providerEventId: string) {
@@ -364,7 +402,7 @@ export async function deliverAfdianProviderEvent(providerEventId: string) {
     eq(orders.externalOrderId, providerEvent.externalOrderId),
   )).limit(1)
   if (!order) throw new CommerceCommandError('fulfilled order not found', true)
-  const codes = await db.select({ code: redeemCodes.code, durationValue: redeemCodes.durationValue, durationUnit: redeemCodes.durationUnit }).from(redeemCodes).where(eq(redeemCodes.orderId, order.id))
+  const codes = await db.select({ code: redeemCodes.code, durationValue: redeemCodes.durationValue, durationUnit: redeemCodes.durationUnit }).from(redeemCodes).where(and(eq(redeemCodes.orderId, order.id), isNull(redeemCodes.redeemedAt)))
   if (!codes.length) return { outcome: 'not_requested' as const, orderId: order.id }
   if (!order.externalCustomerId) throw new CommerceCommandError('order has no Afdian recipient', false)
 

@@ -1,4 +1,4 @@
--- baseline-through: 0029_project_site_url.sql
+-- baseline-through: 0030_buyer_references.sql
 --
 -- AccessHub 空库基线：一次建出 drizzle/ 下全部增量迁移执行完之后的最终结构。
 -- 这不是增量迁移，只能用于空数据库：
@@ -638,6 +638,13 @@ CREATE TABLE "external_effect_attempts" (
 CREATE INDEX "external_effect_attempts_retry_idx" ON "external_effect_attempts" ("status", "nextAttemptAt");
 CREATE INDEX "external_effect_attempts_provider_event_idx" ON "external_effect_attempts" ("providerEventId");
 CREATE INDEX "external_effect_attempts_order_idx" ON "external_effect_attempts" ("orderId");
+
+CREATE TABLE "buyer_references" (
+  "userId" text PRIMARY KEY,
+  "reference" text NOT NULL UNIQUE,
+  "createdAt" timestamp NOT NULL DEFAULT now(),
+  CONSTRAINT "buyer_references_user_fk" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE
+);
 
 CREATE TABLE "commerce_dead_letters" (
   "id" text PRIMARY KEY,

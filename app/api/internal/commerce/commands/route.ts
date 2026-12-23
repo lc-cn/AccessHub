@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import {
   CommerceCommandError,
   deliverAfdianProviderEvent,
@@ -71,6 +71,8 @@ export async function POST(request: Request) {
   try {
     if (command.type === 'order.fulfill') {
       const result = await fulfillAfdianProviderEvent(command.providerEventId)
+      // Tell the project at once: its customer is waiting. The scheduler retries failures.
+      if (result.projectEventIds.length) after(() => dispatchProjectEvents({ ids: result.projectEventIds }).catch((error) => console.error('[project-events] dispatch failed', error instanceof Error ? error.message : error)))
       return success(result.duplicate ? 'already_fulfilled' : 'fulfilled', result)
     }
     if (command.type === 'order.deliver') {
