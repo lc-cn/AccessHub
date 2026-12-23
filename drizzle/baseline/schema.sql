@@ -1,4 +1,4 @@
--- baseline-through: 0029_project_site_url.sql
+-- baseline-through: 0030_buyer_references.sql
 --
 -- AccessHub 空库基线：一次建出 drizzle/ 下全部增量迁移执行完之后的最终结构。
 -- 这不是增量迁移，只能用于空数据库：
@@ -285,6 +285,7 @@ CREATE TABLE "orders" (
   "externalOfferId" text,
   "externalOfferTitle" text NOT NULL DEFAULT '',
   "userId" text,
+  "startedBy" text,
   "skuId" text,
   "status" text NOT NULL DEFAULT 'pending',
   "termMonths" integer NOT NULL DEFAULT 1,
@@ -302,10 +303,12 @@ CREATE TABLE "orders" (
   CONSTRAINT "orders_delivery_status_valid" CHECK ("deliveryStatus" IN ('pending', 'sending', 'sent', 'failed', 'unknown', 'not_requested')),
   CONSTRAINT "orders_provider_fk" FOREIGN KEY ("providerId") REFERENCES "payment_providers"("id"),
   CONSTRAINT "orders_user_fk" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE SET NULL,
+  CONSTRAINT "orders_started_by_fk" FOREIGN KEY ("startedBy") REFERENCES "user"("id") ON DELETE SET NULL,
   CONSTRAINT "orders_sku_fk" FOREIGN KEY ("skuId") REFERENCES "skus"("id") ON DELETE SET NULL
 );
 CREATE UNIQUE INDEX "orders_provider_external_unique" ON "orders" ("providerId", "externalOrderId") WHERE "externalOrderId" IS NOT NULL;
 CREATE INDEX "orders_created_idx" ON "orders" ("createdAt" DESC);
+CREATE INDEX "orders_started_by_idx" ON "orders" ("startedBy", "createdAt") WHERE "startedBy" IS NOT NULL;
 
 CREATE TABLE "payments" (
   "id" text PRIMARY KEY,
@@ -638,6 +641,13 @@ CREATE TABLE "external_effect_attempts" (
 CREATE INDEX "external_effect_attempts_retry_idx" ON "external_effect_attempts" ("status", "nextAttemptAt");
 CREATE INDEX "external_effect_attempts_provider_event_idx" ON "external_effect_attempts" ("providerEventId");
 CREATE INDEX "external_effect_attempts_order_idx" ON "external_effect_attempts" ("orderId");
+
+CREATE TABLE "buyer_references" (
+  "userId" text PRIMARY KEY,
+  "reference" text NOT NULL UNIQUE,
+  "createdAt" timestamp NOT NULL DEFAULT now(),
+  CONSTRAINT "buyer_references_user_fk" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE
+);
 
 CREATE TABLE "commerce_dead_letters" (
   "id" text PRIMARY KEY,
