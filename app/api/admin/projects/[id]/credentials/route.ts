@@ -23,8 +23,10 @@ async function handle(context: Context, failure: string, run: (id: string, actor
   }
 }
 
-export const POST = (_request: Request, context: Context) => handle(context, '生成项目凭据失败，请稍后重试', async (id, actorId) => {
-  const issued = await issueProjectCredentials(id, actorId)
+/** `{ "leaked": true }` also stops every earlier pair instead of letting it overlap. */
+export const POST = (request: Request, context: Context) => handle(context, '生成项目凭据失败，请稍后重试', async (id, actorId) => {
+  const body = await request.json().catch(() => null)
+  const issued = await issueProjectCredentials(id, actorId, { leaked: body?.leaked === true })
   return issued && NextResponse.json(issued, { status: 201, headers: { 'cache-control': 'no-store, private' } })
 })
 

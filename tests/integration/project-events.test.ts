@@ -150,6 +150,23 @@ test('replaced credentials can be stopped at once', async () => {
   assert.equal(await projectsModule.revokeReplacedCredentials('missing', 'admin'), null)
 })
 
+test('replacing leaked credentials stops every earlier pair', async () => {
+  const second = (await projectsModule.issueProjectCredentials(projectId, 'admin'))!
+  const third = (await projectsModule.issueProjectCredentials(projectId, 'admin', { leaked: true }))!
+  assert.deepEqual([(await pullEvents()).status, (await pullEvents('', second.token)).status, (await pullEvents('', third.token)).status], [401, 401, 200])
+  assert.deepEqual(await replacedOf(), [])
+  assert.equal((await projectsModule.readSigningSecrets(projectId)).length, 1)
+})
+
+test('one delivery tries at most the two latest replaced secrets', async () => {
+  for (let index = 0; index < 5; index += 1) await projectsModule.issueProjectCredentials(projectId, 'admin')
+  assert.equal((await replacedOf()).length, 5)
+  const { id } = await purchase()
+  let sent = 0
+  await events.dispatchProjectEvents({ ids: [id] }, (async () => { sent += 1; return new Response(null, { status: 401 }) }) as unknown as typeof fetch)
+  assert.equal(sent, 3)
+})
+
 test('a receiver verifies with either secret until the overlap ends', async () => {
   const receiver = (secret: string, accepted = 204) => {
     const statuses: number[] = []

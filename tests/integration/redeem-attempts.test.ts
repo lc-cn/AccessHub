@@ -34,6 +34,14 @@ test('codes that exist do not count', async () => {
   }
 })
 
+test('giving back an attempt from an earlier window adds none to the current one', async () => {
+  const old = await attempts.limitRedeemMisses('guesser', start)
+  assert.ok(old.ok)
+  assert.equal(await allowed('guesser', later(15)), true)
+  await old.release()
+  assert.equal((await database.client.query(`SELECT "misses" FROM "redeem_attempts" WHERE "userId" = 'guesser'`)).rows[0].misses, 1)
+})
+
 test('a refused account learns when to try again, and refusals do not extend the wait', async () => {
   for (let index = 0; index < attempts.MAX_REDEEM_MISSES; index += 1) await allowed('guesser')
   const refused = await attempts.limitRedeemMisses('guesser', later(5.5))

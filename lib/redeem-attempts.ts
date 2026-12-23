@@ -18,8 +18,8 @@ export async function limitRedeemMisses(userId: string, now = new Date()) {
     target: redeemAttempts.userId,
     set: { misses: sql`case when ${ended} then 1 else ${redeemAttempts.misses} + 1 end`, windowStartedAt: sql`case when ${ended} then excluded."windowStartedAt" else ${redeemAttempts.windowStartedAt} end` },
     setWhere: or(ended, lt(redeemAttempts.misses, MAX_REDEEM_MISSES)),
-  }).returning({ misses: redeemAttempts.misses })
-  if (counted) return { ok: true as const, release: () => releaseAttempt(userId) }
+  }).returning({ windowStartedAt: redeemAttempts.windowStartedAt })
+  if (counted) return { ok: true as const, release: () => releaseAttempt(userId, counted.windowStartedAt) }
 
   const [current] = await db.select({ windowStartedAt: redeemAttempts.windowStartedAt }).from(redeemAttempts).where(eq(redeemAttempts.userId, userId)).limit(1)
   const seconds = Math.max(1, Math.ceil(((current?.windowStartedAt.getTime() ?? now.getTime()) + REDEEM_WINDOW_MS - now.getTime()) / 1000))
@@ -29,8 +29,8 @@ export async function limitRedeemMisses(userId: string, now = new Date()) {
   ) }
 }
 
-/** Failing to give an attempt back must not turn a finished redemption into an error. */
-async function releaseAttempt(userId: string) {
-  await db.update(redeemAttempts).set({ misses: sql`${redeemAttempts.misses} - 1` }).where(and(eq(redeemAttempts.userId, userId), gt(redeemAttempts.misses, 0)))
+/** An attempt belongs to its window: a later one must not gain from it. Failing to give an attempt back must not turn a finished redemption into an error. */
+async function releaseAttempt(userId: string, windowStartedAt: Date) {
+  await db.update(redeemAttempts).set({ misses: sql`${redeemAttempts.misses} - 1` }).where(and(eq(redeemAttempts.userId, userId), eq(redeemAttempts.windowStartedAt, windowStartedAt), gt(redeemAttempts.misses, 0)))
     .catch((error: unknown) => console.error('[redeem] failed to release an attempt', error instanceof Error ? error.message : error))
 }

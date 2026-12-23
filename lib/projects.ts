@@ -7,6 +7,8 @@ import { activityLogs, projectReplacedCredentials, projects } from '@/lib/db/sch
 const PROJECT_TOKEN_PREFIX = 'ahp_'
 /** How long replaced credentials keep working, so that a project can switch without a gap. */
 export const CREDENTIAL_OVERLAP_MS = 24 * 3_600_000
+/** Bounds how often one delivery is repeated when a receiver rejects every signature. */
+const MAX_REPLACED_SIGNING_SECRETS = 2
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
 
 export function parseProjectInput(body: Record<string, unknown>) {
@@ -53,21 +55,21 @@ export async function saveProject(input: { id?: string; actorId: string; value: 
   })
 }
 
-/** Issues a new API token and signing secret, shown only here. The pair it replaces keeps working for `CREDENTIAL_OVERLAP_MS`. */
-export async function issueProjectCredentials(id: string, actorId: string) {
+/** Issues a new API token and signing secret, shown only here. The pair it replaces keeps working for `CREDENTIAL_OVERLAP_MS`, unless credentials leaked: then every earlier pair stops at once. */
+export async function issueProjectCredentials(id: string, actorId: string, { leaked = false } = {}) {
   const token = `${PROJECT_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`
   const signingSecret = `ahs_${randomBytes(32).toString('base64url')}`
   return db.transaction(async (tx) => {
     const [current] = await tx.select({ tokenHash: projects.tokenHash, tokenPrefix: projects.tokenPrefix, secret: projects.signingSecretEncrypted }).from(projects).where(eq(projects.id, id)).for('update').limit(1)
     if (!current) return null
     const now = new Date()
-    await tx.delete(projectReplacedCredentials).where(and(eq(projectReplacedCredentials.projectId, id), lte(projectReplacedCredentials.expiresAt, now)))
-    if (current.tokenHash && current.secret) {
+    await tx.delete(projectReplacedCredentials).where(and(eq(projectReplacedCredentials.projectId, id), leaked ? undefined : lte(projectReplacedCredentials.expiresAt, now)))
+    if (!leaked && current.tokenHash && current.secret) {
       await tx.insert(projectReplacedCredentials).values({ id: randomUUID(), projectId: id, tokenHash: current.tokenHash, tokenPrefix: current.tokenPrefix, signingSecretEncrypted: current.secret, replacedAt: now, expiresAt: new Date(now.getTime() + CREDENTIAL_OVERLAP_MS) })
     }
     const [project] = await tx.update(projects).set({ tokenHash: hashToken(token), tokenPrefix: `${token.slice(0, 12)}…`, signingSecretEncrypted: sealServiceAuth({ token: signingSecret }), updatedAt: now })
       .where(eq(projects.id, id)).returning(publicProject)
-    await tx.insert(activityLogs).values({ id: randomUUID(), actorId, action: 'project.credentials_issued', resourceType: 'project', resourceId: id, detail: `${project.code} ${project.tokenPrefix}` })
+    await tx.insert(activityLogs).values({ id: randomUUID(), actorId, action: 'project.credentials_issued', resourceType: 'project', resourceId: id, detail: `${project.code} ${project.tokenPrefix}${leaked ? '，旧凭据已停用' : ''}` })
     return { project, token, signingSecret }
   })
 }
@@ -88,7 +90,7 @@ export async function readSigningSecrets(projectId: string) {
   const [[project], replaced] = await Promise.all([
     db.select({ secret: projects.signingSecretEncrypted }).from(projects).where(eq(projects.id, projectId)).limit(1),
     db.select({ secret: projectReplacedCredentials.signingSecretEncrypted }).from(projectReplacedCredentials)
-      .where(and(eq(projectReplacedCredentials.projectId, projectId), gt(projectReplacedCredentials.expiresAt, new Date()))).orderBy(desc(projectReplacedCredentials.replacedAt)),
+      .where(and(eq(projectReplacedCredentials.projectId, projectId), gt(projectReplacedCredentials.expiresAt, new Date()))).orderBy(desc(projectReplacedCredentials.replacedAt)).limit(MAX_REPLACED_SIGNING_SECRETS),
   ])
   return project?.secret ? [project.secret, ...replaced.map((item) => item.secret)] : []
 }
