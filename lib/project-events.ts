@@ -5,11 +5,14 @@ import { retryDelayMs } from '@/lib/commerce-events'
 import { db } from '@/lib/db'
 import { account, activityLogs, orders, paymentProviders, projectEvents, projects, skus } from '@/lib/db/schema'
 import { getProfileHubIssuer, PROFILEHUB_PROVIDER_ID } from '@/lib/profilehub-oauth'
+import { readSigningSecrets } from '@/lib/projects'
 import { normalizeAmount, presentProjectEvent, signProjectEvent, type ProjectEventType, type PurchaseEventData } from '@/lib/project-event-format'
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 const DELIVERY_TIMEOUT_MS = 10_000
+/** What a receiver answers to a signature it cannot verify. */
+const SIGNATURE_REJECTED = new Set([401, 403])
 const CLAIM_LEASE_MS = 5 * 60_000
 export const MAX_DELIVERY_ATTEMPTS = 12
 
@@ -122,24 +125,34 @@ export async function dispatchProjectEvents(options: { ids?: string[]; limit?: n
 
 async function deliver(event: typeof projectEvents.$inferSelect, send: typeof fetch): Promise<string | null> {
   try {
-    const [project] = await db.select({ code: projects.code, webhookUrl: projects.webhookUrl, secret: projects.signingSecretEncrypted }).from(projects).where(eq(projects.id, event.projectId)).limit(1)
-    if (!project?.webhookUrl || !project.secret) return '项目尚未配置通知地址或凭据'
+    const [[project], secrets] = await Promise.all([
+      db.select({ code: projects.code, webhookUrl: projects.webhookUrl }).from(projects).where(eq(projects.id, event.projectId)).limit(1),
+      readSigningSecrets(event.projectId),
+    ])
+    if (!project?.webhookUrl || !secrets.length) return '项目尚未配置通知地址或凭据'
     const body = JSON.stringify(presentProjectEvent(event, project.code))
-    const timestamp = Math.floor(Date.now() / 1000)
-    const response = await send(project.webhookUrl, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-accesshub-event-id': event.id,
-        'x-accesshub-timestamp': String(timestamp),
-        'x-accesshub-signature': signProjectEvent(openServiceAuth(project.secret).token!, event.id, timestamp, body),
-      },
-      body,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
-    })
-    await response.body?.cancel().catch(() => {})
-    return response.ok ? null : `项目返回 HTTP ${response.status}`
+    let status = 0
+    // Replaced secrets remain only while the project may not have switched yet.
+    for (const secret of secrets) {
+      const timestamp = Math.floor(Date.now() / 1000)
+      const response = await send(project.webhookUrl, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-accesshub-event-id': event.id,
+          'x-accesshub-timestamp': String(timestamp),
+          'x-accesshub-signature': signProjectEvent(openServiceAuth(secret).token!, event.id, timestamp, body),
+        },
+        body,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
+      })
+      await response.body?.cancel().catch(() => {})
+      if (response.ok) return null
+      status = response.status
+      if (!SIGNATURE_REJECTED.has(status)) break
+    }
+    return `项目返回 HTTP ${status}`
   } catch (error) {
     if (!(error instanceof Error)) return '投递失败'
     // `fetch` hides the reason, such as a DNS or TLS failure, behind "fetch failed".

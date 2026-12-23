@@ -1,4 +1,4 @@
--- baseline-through: 0030_buyer_references.sql
+-- baseline-through: 0031_redeem_limits_and_credential_overlap.sql
 --
 -- AccessHub 空库基线：一次建出 drizzle/ 下全部增量迁移执行完之后的最终结构。
 -- 这不是增量迁移，只能用于空数据库：
@@ -136,6 +136,18 @@ CREATE TABLE "projects" (
   CONSTRAINT "projects_credentials_valid" CHECK (("tokenHash" IS NULL) = ("signingSecretEncrypted" IS NULL))
 );
 CREATE UNIQUE INDEX "projects_token_hash_unique" ON "projects" ("tokenHash");
+
+CREATE TABLE "project_replaced_credentials" (
+  "id" text PRIMARY KEY,
+  "projectId" text NOT NULL,
+  "tokenHash" text NOT NULL UNIQUE,
+  "tokenPrefix" text,
+  "signingSecretEncrypted" text NOT NULL,
+  "replacedAt" timestamp NOT NULL DEFAULT now(),
+  "expiresAt" timestamp NOT NULL,
+  CONSTRAINT "project_replaced_credentials_project_fk" FOREIGN KEY ("projectId") REFERENCES "projects"("id") ON DELETE CASCADE
+);
+CREATE INDEX "project_replaced_credentials_project_idx" ON "project_replaced_credentials" ("projectId", "expiresAt");
 
 CREATE TABLE "subscription_plans" (
   "id" text PRIMARY KEY,
@@ -647,6 +659,14 @@ CREATE TABLE "buyer_references" (
   "reference" text NOT NULL UNIQUE,
   "createdAt" timestamp NOT NULL DEFAULT now(),
   CONSTRAINT "buyer_references_user_fk" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE
+);
+
+CREATE TABLE "redeem_attempts" (
+  "userId" text PRIMARY KEY,
+  "windowStartedAt" timestamp NOT NULL,
+  "misses" integer NOT NULL,
+  CONSTRAINT "redeem_attempts_misses_valid" CHECK ("misses" >= 0),
+  CONSTRAINT "redeem_attempts_user_fk" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE
 );
 
 CREATE TABLE "commerce_dead_letters" (

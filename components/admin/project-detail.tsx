@@ -122,6 +122,9 @@ function ProjectSettings({ project, onSaved }: { project: Project; onSaved: () =
       setCredentials({ token, signingSecret }); window.scrollTo({ top: 0 }); await onSaved()
     } catch (error) { if (!reauthenticateFor(error)) throw error }
   }
+  const revokeReplaced = async () => {
+    try { await sendJson(`${url}/credentials`, 'DELETE'); await onSaved() } catch (error) { if (!reauthenticateFor(error)) throw error }
+  }
   const issueFirst = async () => {
     setIssuing(true); setNotice(null)
     try { await issue() } catch (error) { setNotice({ tone: 'error', text: messageOf(error, '没有生成凭据') }) }
@@ -139,7 +142,8 @@ function ProjectSettings({ project, onSaved }: { project: Project; onSaved: () =
       <Field label="服务网址（可选）" hint="用户使用这个项目的网页。填写后，兑换成功时会显示前往它的按钮。"><input className="access-input font-mono" inputMode="url" value={form.value.siteUrl} onChange={(event) => form.edit({ siteUrl: event.target.value })} placeholder="https://app.example.com"/></Field>
     </FormCard>
     <DangerCard>
-      {project.tokenPrefix && <DangerRow title="更换凭据" detail="旧的 Token 和签名密钥会立即失效，项目换上新凭据前收不到购买结果。"><ConfirmDialog title={`更换“${project.name}”的凭据`} description="旧的 Token 和签名密钥会同时立即失效，不能恢复。项目换上新凭据前，拉取会被拒绝，通知也无法通过验证。" confirmLabel="更换凭据" pendingLabel="正在更换…" onConfirm={issue} trigger={<button type="button" className="btn btn-danger-quiet"><RefreshCw size={15} aria-hidden/>更换凭据</button>}/></DangerRow>}
+      {project.tokenPrefix && <DangerRow title="更换凭据" detail="生成新的 Token 和签名密钥。旧的还能用 24 小时，请在这期间换到项目里。"><ConfirmDialog title={`更换“${project.name}”的凭据`} description="新凭据立即可用，旧凭据 24 小时后失效，期间两份都有效。如果旧凭据已经泄露，更换后请再点“停用旧凭据”。" confirmLabel="更换凭据" pendingLabel="正在更换…" onConfirm={issue} trigger={<button type="button" className="btn btn-danger-quiet"><RefreshCw size={15} aria-hidden/>更换凭据</button>}/></DangerRow>}
+      {project.replacedCredentials.length > 0 && <DangerRow title="停用旧凭据" detail={`${project.replacedCredentials.map((item) => `${item.tokenPrefix ?? '旧凭据'} 有效到 ${formatTime(item.expiresAt)}`).join('；')}。`}><ConfirmDialog title={`停用“${project.name}”的旧凭据`} description="旧的 Token 和签名密钥会立即失效，不能恢复。请先确认项目已经换上新凭据，否则它会收不到购买结果。" confirmLabel="停用旧凭据" pendingLabel="正在停用…" onConfirm={revokeReplaced} trigger={<button type="button" className="btn btn-danger-quiet">停用旧凭据</button>}/></DangerRow>}
       {project.enabled
         ? <DangerRow title="停用项目" detail="停用后不再通知，项目也不能拉取，它的兑换码暂时不能兑换。"><ConfirmDialog title={`停用“${project.name}”`} description="项目会停止接收购买结果，用户暂时不能兑换它的商品。没有送达的通知会保留，重新启用后继续发送。" confirmLabel="停用项目" pendingLabel="正在停用…" onConfirm={() => save({ enabled: false })} trigger={<button type="button" className="btn btn-danger-quiet">停用项目</button>}/></DangerRow>
         : <DangerRow title="启用项目" detail="启用后继续发送没有送达的通知，用户也可以兑换它的商品。"><ConfirmDialog tone="primary" title={`启用“${project.name}”`} description="启用后会继续发送没有送达的通知，用户也可以兑换它的商品。" confirmLabel="启用项目" pendingLabel="正在启用…" onConfirm={() => save({ enabled: true })} trigger={<button type="button" className="btn btn-secondary">启用项目</button>}/></DangerRow>}

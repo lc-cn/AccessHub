@@ -109,7 +109,7 @@ export type Order = {
 }
 
 export type Sku = { id: string; code: string; name: string; description: string; kind: RedeemKind; planId: string | null; planName: string | null; credits: number | null; projectId: string | null; projectName: string | null; externalProduct: string | null; durationValue: number; durationUnit: 'day' | 'month' | 'quarter' | 'year'; active: boolean; createdAt: string; updatedAt: string }
-export type Project = { id: string; code: string; name: string; webhookUrl: string | null; siteUrl: string | null; tokenPrefix: string | null; enabled: boolean; createdAt: string; updatedAt: string }
+export type Project = { id: string; code: string; name: string; webhookUrl: string | null; siteUrl: string | null; tokenPrefix: string | null; replacedCredentials: Array<{ tokenPrefix: string | null; expiresAt: string }>; enabled: boolean; createdAt: string; updatedAt: string }
 export type ProjectOption = Pick<Project, 'id' | 'code' | 'name'>
 export type ProjectEvent = { id: string; projectId: string; sequence: number; type: ProjectEventType; grantId: string; data: PurchaseEventData; deliveryStatus: 'pending' | 'delivering' | 'delivered' | 'failed' | 'pull_only'; deliveryAttempts: number; nextAttemptAt: string | null; deliveredAt: string | null; lastError: string | null; createdAt: string }
 export type Subscription = { id: string; userId: string | null; userName: string | null; planId: string; planName: string; skuId: string | null; skuCode: string | null; providerId: string | null; status: 'pending_activation' | 'trialing' | 'active' | 'past_due' | 'paused' | 'canceled' | 'expired'; currentPeriodStart: string | null; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean; createdAt: string; updatedAt: string }

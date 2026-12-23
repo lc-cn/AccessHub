@@ -1,10 +1,12 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, lte } from 'drizzle-orm'
 import { normalizeServiceBaseUrl, sealServiceAuth } from '@/lib/api-services'
 import { db } from '@/lib/db'
-import { activityLogs, projects } from '@/lib/db/schema'
+import { activityLogs, projectReplacedCredentials, projects } from '@/lib/db/schema'
 
 const PROJECT_TOKEN_PREFIX = 'ahp_'
+/** How long replaced credentials keep working, so that a project can switch without a gap. */
+export const CREDENTIAL_OVERLAP_MS = 24 * 3_600_000
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
 
 export function parseProjectInput(body: Record<string, unknown>) {
@@ -32,8 +34,13 @@ export function parseProjectInput(body: Record<string, unknown>) {
 
 const publicProject = { id: projects.id, code: projects.code, name: projects.name, webhookUrl: projects.webhookUrl, siteUrl: projects.siteUrl, tokenPrefix: projects.tokenPrefix, enabled: projects.enabled, createdAt: projects.createdAt, updatedAt: projects.updatedAt }
 
-export function listProjects() {
-  return db.select(publicProject).from(projects).orderBy(asc(projects.name))
+export async function listProjects() {
+  const [rows, replaced] = await Promise.all([
+    db.select(publicProject).from(projects).orderBy(asc(projects.name)),
+    db.select({ projectId: projectReplacedCredentials.projectId, tokenPrefix: projectReplacedCredentials.tokenPrefix, expiresAt: projectReplacedCredentials.expiresAt }).from(projectReplacedCredentials)
+      .where(gt(projectReplacedCredentials.expiresAt, new Date())).orderBy(desc(projectReplacedCredentials.expiresAt)),
+  ])
+  return rows.map((project) => ({ ...project, replacedCredentials: replaced.filter((item) => item.projectId === project.id).map(({ tokenPrefix, expiresAt }) => ({ tokenPrefix, expiresAt })) }))
 }
 
 export async function saveProject(input: { id?: string; actorId: string; value: { code: string; name: string; webhookUrl: string | null; siteUrl?: string | null; enabled: boolean } }) {
@@ -46,24 +53,55 @@ export async function saveProject(input: { id?: string; actorId: string; value: 
   })
 }
 
-/** Issues a new API token and signing secret; the previous pair stops working at once. Both are shown only here. */
+/** Issues a new API token and signing secret, shown only here. The pair it replaces keeps working for `CREDENTIAL_OVERLAP_MS`. */
 export async function issueProjectCredentials(id: string, actorId: string) {
   const token = `${PROJECT_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`
   const signingSecret = `ahs_${randomBytes(32).toString('base64url')}`
   return db.transaction(async (tx) => {
-    const [project] = await tx.update(projects).set({ tokenHash: hashToken(token), tokenPrefix: `${token.slice(0, 12)}…`, signingSecretEncrypted: sealServiceAuth({ token: signingSecret }), updatedAt: new Date() })
+    const [current] = await tx.select({ tokenHash: projects.tokenHash, tokenPrefix: projects.tokenPrefix, secret: projects.signingSecretEncrypted }).from(projects).where(eq(projects.id, id)).for('update').limit(1)
+    if (!current) return null
+    const now = new Date()
+    await tx.delete(projectReplacedCredentials).where(and(eq(projectReplacedCredentials.projectId, id), lte(projectReplacedCredentials.expiresAt, now)))
+    if (current.tokenHash && current.secret) {
+      await tx.insert(projectReplacedCredentials).values({ id: randomUUID(), projectId: id, tokenHash: current.tokenHash, tokenPrefix: current.tokenPrefix, signingSecretEncrypted: current.secret, replacedAt: now, expiresAt: new Date(now.getTime() + CREDENTIAL_OVERLAP_MS) })
+    }
+    const [project] = await tx.update(projects).set({ tokenHash: hashToken(token), tokenPrefix: `${token.slice(0, 12)}…`, signingSecretEncrypted: sealServiceAuth({ token: signingSecret }), updatedAt: now })
       .where(eq(projects.id, id)).returning(publicProject)
-    if (!project) return null
     await tx.insert(activityLogs).values({ id: randomUUID(), actorId, action: 'project.credentials_issued', resourceType: 'project', resourceId: id, detail: `${project.code} ${project.tokenPrefix}` })
     return { project, token, signingSecret }
   })
 }
 
+/** Ends the overlap now, for example when the replaced credentials leaked. Returns null for an unknown project. */
+export async function revokeReplacedCredentials(id: string, actorId: string) {
+  return db.transaction(async (tx) => {
+    const [project] = await tx.select({ code: projects.code }).from(projects).where(eq(projects.id, id)).for('update').limit(1)
+    if (!project) return null
+    const revoked = await tx.delete(projectReplacedCredentials).where(eq(projectReplacedCredentials.projectId, id)).returning({ tokenPrefix: projectReplacedCredentials.tokenPrefix })
+    if (revoked.length) await tx.insert(activityLogs).values({ id: randomUUID(), actorId, action: 'project.replaced_credentials_revoked', resourceType: 'project', resourceId: id, detail: `${project.code} ${revoked.map((item) => item.tokenPrefix).join(' ')}` })
+    return { revoked: revoked.length }
+  })
+}
+
+/** Encrypted signing secrets the project may still verify with, newest first. */
+export async function readSigningSecrets(projectId: string) {
+  const [[project], replaced] = await Promise.all([
+    db.select({ secret: projects.signingSecretEncrypted }).from(projects).where(eq(projects.id, projectId)).limit(1),
+    db.select({ secret: projectReplacedCredentials.signingSecretEncrypted }).from(projectReplacedCredentials)
+      .where(and(eq(projectReplacedCredentials.projectId, projectId), gt(projectReplacedCredentials.expiresAt, new Date()))).orderBy(desc(projectReplacedCredentials.replacedAt)),
+  ])
+  return project?.secret ? [project.secret, ...replaced.map((item) => item.secret)] : []
+}
+
 export async function authenticateProject(request: Request) {
   const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim()
   if (!token?.startsWith(PROJECT_TOKEN_PREFIX)) return null
-  const [project] = await db.select({ id: projects.id, code: projects.code }).from(projects).where(and(eq(projects.tokenHash, hashToken(token)), eq(projects.enabled, true))).limit(1)
-  return project ?? null
+  const tokenHash = hashToken(token)
+  const [project] = await db.select({ id: projects.id, code: projects.code }).from(projects).where(and(eq(projects.tokenHash, tokenHash), eq(projects.enabled, true))).limit(1)
+  if (project) return project
+  const [replaced] = await db.select({ id: projects.id, code: projects.code }).from(projectReplacedCredentials).innerJoin(projects, eq(projects.id, projectReplacedCredentials.projectId))
+    .where(and(eq(projectReplacedCredentials.tokenHash, tokenHash), gt(projectReplacedCredentials.expiresAt, new Date()), eq(projects.enabled, true))).limit(1)
+  return replaced ?? null
 }
 
 export function isUniqueViolation(error: unknown): boolean {
