@@ -23,6 +23,7 @@ export function OpenApiImport({ serviceId, onImported, done }: { serviceId: stri
   const [preview, setPreview] = useState<Preview | null>(null)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [usageUnits, setUsageUnits] = useState('1')
+  const [chargeOn, setChargeOn] = useState<ServiceApi['chargeOn']>('2xx')
   const [timeoutMs, setTimeoutMs] = useState('30000')
   const [enabled, setEnabled] = useState(false)
   const [busy, setBusy] = useState<'preview' | 'import' | null>(null)
@@ -38,7 +39,7 @@ export function OpenApiImport({ serviceId, onImported, done }: { serviceId: stri
     if (file.size > MAX_DOCUMENT_BYTES) { replaceDocument(''); setError('OpenAPI 文档不能超过 2 MB，请拆分后再导入'); return }
     try { replaceDocument(await file.text(), file.name) } catch { setError('文件读取失败，请重新选择') }
   }
-  const send = <T,>(payload: { mode: 'preview' | 'import'; codes?: string[]; enabled?: boolean }) => requestJson<T>(`/api/admin/services/${encodeURIComponent(serviceId)}/apis/import`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...payload, document, usageUnits: Number(usageUnits), timeoutMs: Number(timeoutMs) }) })
+  const send = <T,>(payload: { mode: 'preview' | 'import'; codes?: string[]; enabled?: boolean }) => requestJson<T>(`/api/admin/services/${encodeURIComponent(serviceId)}/apis/import`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...payload, document, usageUnits: Number(usageUnits), chargeOn, timeoutMs: Number(timeoutMs) }) })
 
   const runPreview = async () => {
     setBusy('preview'); setError(''); setResult(null); setPreview(null)
@@ -71,6 +72,7 @@ export function OpenApiImport({ serviceId, onImported, done }: { serviceId: stri
       <p id={`${id}-hint`} className="mt-1.5 text-2xs leading-4 text-muted-foreground">{fileName && `已读取 ${fileName}。`}最大 2 MB、200 个操作。YAML 请先转换为 JSON；外部 $ref 不会被请求。</p>
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label className="block"><span className="mb-2 block text-xs font-medium text-muted-foreground">默认单次计费次数</span><input type="number" min="0" max="10000" disabled={busy !== null} className="access-input tabular-nums" value={usageUnits} onChange={(event) => setUsageUnits(event.target.value)}/><span className="mt-1.5 block text-2xs text-muted-foreground">0 表示免费调用，不消耗任何配额</span></label>
+        <label className="block"><span className="mb-2 block text-xs font-medium text-muted-foreground">上游返回什么时扣除</span><select disabled={busy !== null} className="access-input" value={chargeOn} onChange={(event) => setChargeOn(event.target.value as ServiceApi['chargeOn'])}><option value="2xx">所有成功状态（200–299）</option><option value="200">只有 200</option></select><span className="mt-1.5 block text-2xs text-muted-foreground">新增的 API 默认为所有成功状态，导入后可以逐个修改</span></label>
         <label className="block"><span className="mb-2 block text-xs font-medium text-muted-foreground">默认上游超时（毫秒）</span><input type="number" min="1000" max="120000" step="1000" disabled={busy !== null} className="access-input tabular-nums" value={timeoutMs} onChange={(event) => setTimeoutMs(event.target.value)}/></label>
       </div>
       <div className="mt-4 flex justify-end"><button type="button" onClick={() => void runPreview()} disabled={!document.trim() || !defaultsReady || busy !== null} className="btn btn-primary">{busy === 'preview' ? '解析中…' : preview ? '重新预览' : '预览 API'}</button></div>

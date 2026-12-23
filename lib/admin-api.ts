@@ -309,7 +309,10 @@ export async function PATCH(request: Request) {
   if (body.type === 'service-api') {
     const serviceId = String(body.serviceId || '')
     const apiId = String(body.apiId || '')
-    const parsed = parseServiceApiInput(body)
+    // Clients that predate the charge rule leave it out; their edits must not change billing.
+    const [stored] = await db.select({ chargeOn: serviceApis.chargeOn }).from(serviceApis).where(and(eq(serviceApis.id, apiId), eq(serviceApis.serviceId, serviceId))).limit(1)
+    if (serviceId && apiId && !stored) return NextResponse.json({ error: 'API 不存在' }, { status: 404 })
+    const parsed = parseServiceApiInput(body, stored?.chargeOn)
     if (!serviceId || !apiId || !parsed.ok) return NextResponse.json({ error: parsed.ok ? 'API 信息不完整' : parsed.error }, { status: 400 })
     const [sameCode] = await db.select({ id: serviceApis.id }).from(serviceApis).where(and(eq(serviceApis.serviceId, serviceId), eq(serviceApis.code, parsed.value.code), not(eq(serviceApis.id, apiId)))).limit(1)
     if (sameCode) return NextResponse.json({ error: '该服务下的 API 编码已存在' }, { status: 409 })

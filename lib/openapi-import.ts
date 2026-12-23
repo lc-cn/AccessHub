@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { parseServiceApiInput, serviceApiMethods, type ServiceApiMethod, type ServiceParameter } from './api-services.ts'
 import { GATEWAY_API_KEY_QUERY_PARAM } from './gateway-auth.ts'
+import type { ChargeRule } from './gateway-billing.ts'
 
 export const MAX_OPENAPI_DOCUMENT_BYTES = 2 * 1024 * 1024
 export const MAX_OPENAPI_OPERATIONS = 200
@@ -25,6 +26,7 @@ type ParsedApi = Extract<ReturnType<typeof parseServiceApiInput>, { ok: true }>[
 
 export type OpenApiImportOptions = {
   usageUnits: number
+  chargeOn?: ChargeRule
   timeoutMs: number
   enabled?: boolean
   /** Names injected by the service's own upstream auth; the gateway rejects callers that send them. */
@@ -39,7 +41,7 @@ export type OpenApiConversion = {
   skipped: OpenApiSkippedEntry[]
   warnings: string[]
 }
-export type OpenApiImportRequest = { mode: 'preview' | 'import'; document: string; codes: string[]; usageUnits: number; timeoutMs: number; enabled: boolean }
+export type OpenApiImportRequest = { mode: 'preview' | 'import'; document: string; codes: string[]; usageUnits: number; chargeOn: ChargeRule; timeoutMs: number; enabled: boolean }
 type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 
 /** Aborts a single operation; the message becomes its skip reason. */
@@ -52,7 +54,7 @@ export function parseOpenApiImportRequest(body: unknown): Result<OpenApiImportRe
   // Number('') and Number(null) are 0, which would silently make every imported API free.
   if (typeof body.usageUnits !== 'number' || typeof body.timeoutMs !== 'number') return { ok: false, error: '请填写默认计费次数和超时时间' }
   if (body.enabled !== undefined && typeof body.enabled !== 'boolean') return { ok: false, error: '启用状态无效' }
-  const defaults = parseServiceApiInput({ code: 'probe', name: 'probe', path: '/', methods: ['GET'], parameters: [], usageUnits: body.usageUnits, timeoutMs: body.timeoutMs })
+  const defaults = parseServiceApiInput({ code: 'probe', name: 'probe', path: '/', methods: ['GET'], parameters: [], usageUnits: body.usageUnits, chargeOn: body.chargeOn, timeoutMs: body.timeoutMs })
   if (!defaults.ok) return defaults
   let codes: string[] = []
   if (body.mode === 'import') {
@@ -60,7 +62,7 @@ export function parseOpenApiImportRequest(body: unknown): Result<OpenApiImportRe
     if (body.codes.length > MAX_OPENAPI_OPERATIONS) return { ok: false, error: `一次最多导入 ${MAX_OPENAPI_OPERATIONS} 个 API` }
     codes = [...new Set(body.codes as string[])]
   }
-  return { ok: true, value: { mode: body.mode, document: body.document, codes, usageUnits: defaults.value.usageUnits, timeoutMs: defaults.value.timeoutMs, enabled: body.enabled === true } }
+  return { ok: true, value: { mode: body.mode, document: body.document, codes, usageUnits: defaults.value.usageUnits, chargeOn: defaults.value.chargeOn, timeoutMs: defaults.value.timeoutMs, enabled: body.enabled === true } }
 }
 
 /** Converts a document without performing any I/O. External references are never fetched. */
@@ -160,6 +162,7 @@ function convertOperation(root: JsonObject, version: string, source: { method: s
     requestBodyExample,
     parameters,
     usageUnits: options.usageUnits,
+    chargeOn: options.chargeOn,
     timeoutMs: options.timeoutMs,
     enabled: options.enabled === true,
   })

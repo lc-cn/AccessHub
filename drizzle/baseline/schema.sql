@@ -1,4 +1,4 @@
--- baseline-through: 0030_buyer_references.sql
+-- baseline-through: 0032_service_api_charge_rule.sql
 --
 -- AccessHub 空库基线：一次建出 drizzle/ 下全部增量迁移执行完之后的最终结构。
 -- 这不是增量迁移，只能用于空数据库：
@@ -136,6 +136,18 @@ CREATE TABLE "projects" (
   CONSTRAINT "projects_credentials_valid" CHECK (("tokenHash" IS NULL) = ("signingSecretEncrypted" IS NULL))
 );
 CREATE UNIQUE INDEX "projects_token_hash_unique" ON "projects" ("tokenHash");
+
+CREATE TABLE "project_replaced_credentials" (
+  "id" text PRIMARY KEY,
+  "projectId" text NOT NULL,
+  "tokenHash" text NOT NULL UNIQUE,
+  "tokenPrefix" text,
+  "signingSecretEncrypted" text NOT NULL,
+  "replacedAt" timestamp NOT NULL DEFAULT now(),
+  "expiresAt" timestamp NOT NULL,
+  CONSTRAINT "project_replaced_credentials_project_fk" FOREIGN KEY ("projectId") REFERENCES "projects"("id") ON DELETE CASCADE
+);
+CREATE INDEX "project_replaced_credentials_project_idx" ON "project_replaced_credentials" ("projectId", "expiresAt");
 
 CREATE TABLE "subscription_plans" (
   "id" text PRIMARY KEY,
@@ -550,6 +562,7 @@ CREATE TABLE "service_apis" (
   "requestBodyExample" text NOT NULL DEFAULT '',
   "parameters" jsonb NOT NULL DEFAULT '[]'::jsonb,
   "usageUnits" integer NOT NULL DEFAULT 1,
+  "chargeOn" text NOT NULL DEFAULT '200',
   "timeoutMs" integer NOT NULL DEFAULT 30000,
   "enabled" boolean NOT NULL DEFAULT true,
   "createdAt" timestamp NOT NULL DEFAULT now(),
@@ -560,6 +573,7 @@ CREATE TABLE "service_apis" (
     AND "methods" <@ ARRAY['GET', 'POST', 'PUT', 'PATCH', 'DELETE']::text[]
   ),
   CONSTRAINT "service_apis_usage_units_valid" CHECK ("usageUnits" >= 0),
+  CONSTRAINT "service_apis_charge_on_valid" CHECK ("chargeOn" IN ('200', '2xx')),
   CONSTRAINT "service_apis_timeout_valid" CHECK ("timeoutMs" BETWEEN 100 AND 120000),
   CONSTRAINT "service_apis_service_fk" FOREIGN KEY ("serviceId") REFERENCES "api_services"("id") ON DELETE CASCADE
 );
@@ -647,6 +661,14 @@ CREATE TABLE "buyer_references" (
   "reference" text NOT NULL UNIQUE,
   "createdAt" timestamp NOT NULL DEFAULT now(),
   CONSTRAINT "buyer_references_user_fk" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE
+);
+
+CREATE TABLE "redeem_attempts" (
+  "userId" text PRIMARY KEY,
+  "windowStartedAt" timestamp NOT NULL,
+  "misses" integer NOT NULL,
+  CONSTRAINT "redeem_attempts_misses_valid" CHECK ("misses" >= 0),
+  CONSTRAINT "redeem_attempts_user_fk" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE
 );
 
 CREATE TABLE "commerce_dead_letters" (

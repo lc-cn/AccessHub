@@ -45,7 +45,7 @@ function Apis({ service, state }: { service: ApiService; state: { error: string;
     { label: 'API', sort: 'name', cell: (api) => <NameCell href={apiHref(api)} name={api.name} detail={<code>/api/gateway/{service.code}/{api.code}</code>}/> },
     { label: '请求方式', cell: (api) => <span className="flex flex-wrap gap-1 max-md:justify-end">{api.methods.map((method) => <Badge key={method} tone="info">{method}</Badge>)}</span> },
     { label: '状态', cell: (api) => <StatusBadge of={enabledStatus} value={String(api.enabled)}/> },
-    { label: '每次计费', sort: 'usage', numeric: true, cell: (api) => api.usageUnits ? `${api.usageUnits} 次` : '免费' },
+    { label: '每次计费', sort: 'usage', numeric: true, cell: (api) => api.usageUnits ? `${api.usageUnits} 次${api.chargeOn === '200' ? '（仅 200）' : ''}` : '免费' },
     { label: '更新时间', sort: 'updatedAt', cell: (api) => <Day value={api.updatedAt}/> },
   ]
   return <>

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { normalizeRedeemCode } from '@/lib/redeem-code'
+import { limitRedeemMisses } from '@/lib/redeem-attempts'
 import { previewRedeemCode } from '@/lib/redeem-preview'
 import { assertNotSuspended, UserSuspendedError } from '@/lib/user-suspension'
 
@@ -20,6 +21,9 @@ export async function POST(request: Request) {
     if (error instanceof UserSuspendedError) return NextResponse.json({ error: error.message, code: error.code }, { status: 403, headers: noStore })
     throw error
   }
-  const result = await previewRedeemCode(db, { code, userId: session.user.id })
+  const attempt = await limitRedeemMisses(session.user.id)
+  if (!attempt.ok) return attempt.response
+  const result = await previewRedeemCode(db, { code, userId: session.user.id }).catch(async (error: unknown) => { await attempt.release(); throw error })
+  if (result.ok || result.code !== 'code_not_found') await attempt.release()
   return result.ok ? NextResponse.json(result.value, { headers: noStore }) : NextResponse.json({ error: result.error, code: result.code }, { status: result.status, headers: noStore })
 }

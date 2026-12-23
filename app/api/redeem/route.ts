@@ -8,6 +8,7 @@ import { activityLogs, creditGrants, creditTransactions, orders, planEntitlement
 import { headers } from 'next/headers'
 import { normalizeRedeemCode } from '@/lib/redeem-code'
 import { accountChanged } from '@/lib/redeem-preview'
+import { limitRedeemMisses } from '@/lib/redeem-attempts'
 import { assertNotSuspended, UserSuspendedError } from '@/lib/user-suspension'
 import { entitlementExpiresAt, type EntitlementUnit } from '@/lib/entitlements'
 import { transitionSubscription } from '@/lib/subscription-service'
@@ -23,6 +24,8 @@ export async function POST(request: Request) {
   const code = normalizeRedeemCode(body.code)
   if (!code) return NextResponse.json({ error: '请输入兑换码' }, { status: 400 })
   if (accountChanged(body.accountId, session.user.id)) return NextResponse.json({ error: '登录的账号已经变了，请重新确认要兑换到哪个账号。兑换码没有被使用。', code: 'account_changed' }, { status: 409 })
+  const attempt = await limitRedeemMisses(session.user.id)
+  if (!attempt.ok) return attempt.response
   const now = new Date()
   const redemption = db.transaction(async (tx) => {
     await assertNotSuspended(tx, session.user.id)
@@ -71,11 +74,13 @@ export async function POST(request: Request) {
   })
   let result: Awaited<typeof redemption>
   try { result = await redemption } catch (error) {
+    await attempt.release()
     if (error instanceof RedemptionRejected) return NextResponse.json({ error: error.message, code: 'profilehub_not_linked' }, { status: 409 })
     if (error instanceof UserSuspendedError) return NextResponse.json({ error: `${error.message}兑换码没有被使用。`, code: error.code }, { status: 403 })
     if (error instanceof ProjectDisabledError) return NextResponse.json({ error: '对应项目暂停服务，暂时不能兑换。兑换码没有被使用，请稍后再试。', code: 'project_disabled' }, { status: 409 })
     throw error
   }
+  if (result.status === 200) await attempt.release()
   const projectEventId = 'projectEventId' in result ? result.projectEventId : null
   // Runs after the response: the buyer does not wait for the project's server. The scheduler retries failures.
   if (projectEventId) after(() => dispatchProjectEvents({ ids: [projectEventId] }).catch((error) => console.error('[project-events] dispatch failed', error instanceof Error ? error.message : error)))

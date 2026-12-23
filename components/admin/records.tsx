@@ -30,7 +30,7 @@ const actions: Record<string, string> = {
   'code.redeemed': '兑换了兑换码', 'codes.generated': '生成了兑换码', 'commerce.dead_letter_replayed': '重试了后台任务',
   'order.received': '收到订单', 'order.retried': '重新处理了订单', 'order.delivery_reconciled_sent': '确认私信已送达', 'order.delivery_reconciled_retry': '安排重新发送私信',
   'permission.created': '新建了 API 权益', 'permission.updated': '修改了 API 权益', 'plan.created': '新建了计划', 'plan.updated': '修改了计划', 'plan.benefits_updated': '调整了计划的 API 权益',
-  'project.credentials_issued': '生成了项目凭据', 'project_purchase.revoked': '撤销了项目购买', 'provider_mapping.saved': '保存了渠道商品', 'provider_mapping.deleted': '删除了渠道商品',
+  'project.credentials_issued': '生成了项目凭据', 'project.replaced_credentials_revoked': '停用了旧的项目凭据', 'project_purchase.revoked': '撤销了项目购买', 'provider_mapping.saved': '保存了渠道商品', 'provider_mapping.deleted': '删除了渠道商品',
   'sku.created': '新建了商品', 'sku.updated': '修改了商品', 'subscription.transitioned': '更改了订阅状态', 'user.account_disabled': 'ProfileHub 停用了账号', 'user.account_restored': '账号恢复了登录', 'user.suspended': '暂停了用户的使用', 'user.resumed': '恢复了用户的使用', 'user.api_key.revoked': '撤销了用户的 API Key', 'user.credits.granted': '补发了 Credits', 'user.entitlement.granted': '补发了计划',
 }
 const resources: Record<string, { label: string }> = {

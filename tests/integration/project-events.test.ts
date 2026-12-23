@@ -121,8 +121,77 @@ test('pulling pages through events of the calling project only', async () => {
   assert.equal((await pullEvents('', otherCredentials.token)).body.events.length, 0)
   assert.equal((await pullEvents('?after=x')).status, 400)
   assert.equal((await pullEvents('', 'ahp_wrong')).status, 401)
-  await projectsModule.issueProjectCredentials(projectId, 'admin')
-  assert.equal((await pullEvents()).status, 401, 'a replaced token stops working')
+})
+
+const ageReplaced = (hours: number) => database.client.query(`UPDATE "project_replaced_credentials" SET "expiresAt" = "expiresAt" - make_interval(hours => $2) WHERE "projectId" = $1`, [projectId, hours])
+const replacedOf = async () => (await projectsModule.listProjects()).find((project) => project.id === projectId)!.replacedCredentials
+
+test('replaced tokens keep working for a day, each for its own', async () => {
+  await purchase()
+  const second = (await projectsModule.issueProjectCredentials(projectId, 'admin'))!
+  await ageReplaced(23)
+  const third = (await projectsModule.issueProjectCredentials(projectId, 'admin'))!
+  for (const { token } of [credentials, second, third]) assert.equal((await pullEvents('', token)).body.events.length, 1)
+  const listed = await replacedOf()
+  assert.deepEqual(listed.map((item) => item.tokenPrefix), [second.project.tokenPrefix, credentials.token.slice(0, 12) + '…'])
+  assert.doesNotMatch(JSON.stringify(listed), new RegExp(credentials.token))
+
+  await ageReplaced(2)
+  assert.deepEqual([(await pullEvents()).status, (await pullEvents('', second.token)).status, (await pullEvents('', third.token)).status], [401, 200, 200])
+  await database.client.query('UPDATE "projects" SET "enabled" = false WHERE "id" = $1', [projectId])
+  assert.equal((await pullEvents('', second.token)).status, 401, 'a disabled project')
+})
+
+test('replaced credentials can be stopped at once', async () => {
+  const current = (await projectsModule.issueProjectCredentials(projectId, 'admin'))!
+  assert.deepEqual(await projectsModule.revokeReplacedCredentials(projectId, 'admin'), { revoked: 1 })
+  assert.deepEqual([(await pullEvents()).status, (await pullEvents('', current.token)).status], [401, 200])
+  assert.deepEqual(await replacedOf(), [])
+  assert.equal(await projectsModule.revokeReplacedCredentials('missing', 'admin'), null)
+})
+
+test('replacing leaked credentials stops every earlier pair', async () => {
+  const second = (await projectsModule.issueProjectCredentials(projectId, 'admin'))!
+  const third = (await projectsModule.issueProjectCredentials(projectId, 'admin', { leaked: true }))!
+  assert.deepEqual([(await pullEvents()).status, (await pullEvents('', second.token)).status, (await pullEvents('', third.token)).status], [401, 401, 200])
+  assert.deepEqual(await replacedOf(), [])
+  assert.equal((await projectsModule.readSigningSecrets(projectId)).length, 1)
+})
+
+test('one delivery tries at most the two latest replaced secrets', async () => {
+  for (let index = 0; index < 5; index += 1) await projectsModule.issueProjectCredentials(projectId, 'admin')
+  assert.equal((await replacedOf()).length, 5)
+  const { id } = await purchase()
+  let sent = 0
+  await events.dispatchProjectEvents({ ids: [id] }, (async () => { sent += 1; return new Response(null, { status: 401 }) }) as unknown as typeof fetch)
+  assert.equal(sent, 3)
+})
+
+test('a receiver verifies with either secret until the overlap ends', async () => {
+  const receiver = (secret: string, accepted = 204) => {
+    const statuses: number[] = []
+    const send = (async (input: string, init: RequestInit) => {
+      const request = new Request(input, init)
+      const id = request.headers.get('x-accesshub-event-id')!
+      const valid = request.headers.get('x-accesshub-signature') === signProjectEvent(secret, id, Number(request.headers.get('x-accesshub-timestamp')), await request.text())
+      statuses.push(valid ? accepted : 401)
+      return new Response(null, { status: statuses.at(-1) })
+    }) as typeof fetch
+    return { statuses, send }
+  }
+  const deliver = async (secret: string, accepted?: number) => {
+    const { id } = await purchase()
+    const { statuses, send } = receiver(secret, accepted)
+    await events.dispatchProjectEvents({ ids: [id] }, send)
+    const { deliveryStatus, deliveryAttempts, lastError } = await stored(id)
+    return { statuses, deliveryStatus, deliveryAttempts, lastError }
+  }
+  const current = (await projectsModule.issueProjectCredentials(projectId, 'admin'))!
+  assert.deepEqual(await deliver(current.signingSecret), { statuses: [204], deliveryStatus: 'delivered', deliveryAttempts: 1, lastError: null })
+  assert.deepEqual(await deliver(credentials.signingSecret), { statuses: [401, 204], deliveryStatus: 'delivered', deliveryAttempts: 1, lastError: null })
+  assert.deepEqual(await deliver(current.signingSecret, 500), { statuses: [500], deliveryStatus: 'pending', deliveryAttempts: 1, lastError: '项目返回 HTTP 500' })
+  await ageReplaced(25)
+  assert.deepEqual(await deliver(credentials.signingSecret), { statuses: [401], deliveryStatus: 'pending', deliveryAttempts: 1, lastError: '项目返回 HTTP 401' })
 })
 
 test('delivery is signed, and only one of several dispatchers sends it', async () => {

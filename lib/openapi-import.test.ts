@@ -29,7 +29,7 @@ test('maps an operation to a disabled API with path-level parameters overridden 
   } }, {}, { usageUnits: 3, timeoutMs: 5000 })
   assert.deepEqual(result.skipped, [])
   assert.deepEqual(result.entries, [{ warnings: [], api: {
-    code: 'get-user', name: '读取用户', description: '详情', path: '/users/{id}', method: 'GET', methods: ['GET'], accept: '', requestBodyExample: '', usageUnits: 3, timeoutMs: 5000, enabled: false,
+    code: 'get-user', name: '读取用户', description: '详情', path: '/users/{id}', method: 'GET', methods: ['GET'], accept: '', requestBodyExample: '', usageUnits: 3, chargeOn: '2xx', timeoutMs: 5000, enabled: false,
     parameters: [
       { name: 'id', location: 'path', dataType: 'string', required: true, description: '用户 ID' },
       { name: 'page', location: 'query', dataType: 'number', required: true, description: '页码' },
@@ -250,7 +250,7 @@ test('imported entries work with the gateway request builder', async () => {
 
 test('import requests need explicit numeric defaults and treat enabled as opt-in', () => {
   const base = { mode: 'import', document: '{}', codes: ['a', 'a'], usageUnits: 0, timeoutMs: 1000 }
-  assert.deepEqual(parseOpenApiImportRequest(base), { ok: true, value: { ...base, codes: ['a'], enabled: false } })
+  assert.deepEqual(parseOpenApiImportRequest(base), { ok: true, value: { ...base, codes: ['a'], chargeOn: '2xx', enabled: false } })
   assert.equal(parseOpenApiImportRequest({ ...base, mode: 'preview', codes: undefined }).ok, true)
-  for (const bad of [null, { ...base, mode: 'write' }, { ...base, document: {} }, { ...base, codes: [] }, { ...base, codes: [1] }, { ...base, usageUnits: '' }, { ...base, usageUnits: 10001 }, { ...base, timeoutMs: null }, { ...base, timeoutMs: 1 }, { ...base, enabled: 'true' }]) assert.equal(parseOpenApiImportRequest(bad).ok, false, JSON.stringify(bad))
+  for (const bad of [null, { ...base, mode: 'write' }, { ...base, document: {} }, { ...base, codes: [] }, { ...base, codes: [1] }, { ...base, usageUnits: '' }, { ...base, usageUnits: 10001 }, { ...base, timeoutMs: null }, { ...base, timeoutMs: 1 }, { ...base, enabled: 'true' }, { ...base, chargeOn: 'all' }]) assert.equal(parseOpenApiImportRequest(bad).ok, false, JSON.stringify(bad))
 })

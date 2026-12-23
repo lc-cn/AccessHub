@@ -33,8 +33,8 @@ export async function POST(request: Request, context: Context) {
     return NextResponse.json({ error: '服务鉴权配置无法读取，请先检查上游鉴权设置' }, { status: 503 })
   }
 
-  const { mode, document, codes, usageUnits, timeoutMs, enabled } = input.value
-  const converted = convertOpenApiDocument(document, { usageUnits, timeoutMs, enabled, authHeader: auth.authHeader, authQuery: auth.authQuery })
+  const { mode, document, codes, usageUnits, chargeOn, timeoutMs, enabled } = input.value
+  const converted = convertOpenApiDocument(document, { usageUnits, chargeOn, timeoutMs, enabled, authHeader: auth.authHeader, authQuery: auth.authQuery })
   if (!converted.ok) return NextResponse.json({ error: converted.error }, { status: 400 })
   const existing = await db.select({ code: serviceApis.code }).from(serviceApis).where(eq(serviceApis.serviceId, serviceId))
   const existingCodes = new Set(existing.map((item) => item.code))

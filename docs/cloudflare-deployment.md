@@ -149,7 +149,7 @@ Validate these paths on the `workers.dev` preview URL:
 1. ProfileHub login, logout, session refresh, and administrator routing.
 2. Dashboard, account center, API-key creation, and default API-key retrieval.
 3. One free API and one billable API through both HTTP and Worker Binding transports.
-4. Upstream timeout/non-200 behavior and the rule that only HTTP 200 consumes usage.
+4. Upstream timeout/non-200 behavior and each API's charge rule: only HTTP 200, or any 2xx.
 5. Redeem-code fulfillment, Afdian webhook idempotency, Queue/Workflow progress, DLQ behavior, and private-message delivery.
 
 ### Production Git builds

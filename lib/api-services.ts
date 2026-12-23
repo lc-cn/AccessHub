@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:crypto'
 import { isIP } from 'node:net'
 import { GATEWAY_API_KEY_QUERY_PARAM } from './gateway-auth.ts'
+import { isChargeRule, type ChargeRule } from './gateway-billing.ts'
 
 export const serviceAuthTypes = ['none', 'bearer', 'header', 'query', 'basic'] as const
 export const serviceTransportTypes = ['http', 'worker_binding'] as const
@@ -39,7 +40,8 @@ export function parseServiceInput(body: Record<string, unknown>) {
   return { ok: true, value: { code, name, description, introduce, transport, bindingName, baseUrl: baseUrl.value, authType, requiredPermissionId, projectId, enabled: body.enabled !== false } } as const
 }
 
-export function parseServiceApiInput(body: Record<string, unknown>) {
+/** `defaultChargeOn` applies when the caller leaves the rule out: the stored rule on updates, 2xx for a new API. */
+export function parseServiceApiInput(body: Record<string, unknown>, defaultChargeOn: ChargeRule = '2xx') {
   const code = String(body.code || '').trim().toLowerCase()
   const name = String(body.name || '').trim()
   const description = String(body.description || '').trim()
@@ -55,6 +57,7 @@ export function parseServiceApiInput(body: Record<string, unknown>) {
   if (methods.length !== requestedMethods.length) return { ok: false, error: '请求方式不能重复' } as const
   const method = methods[0]
   const usageUnits = Number(body.usageUnits)
+  const chargeOn = body.chargeOn ?? defaultChargeOn
   const timeoutMs = Number(body.timeoutMs ?? 30000)
   const parameters = parseParameters(body.parameters)
   if (!/^[a-z0-9][a-z0-9_-]{1,63}$/.test(code)) return { ok: false, error: 'API 编码需为 2–64 位小写字母、数字、横线或下划线' } as const
@@ -66,6 +69,7 @@ export function parseServiceApiInput(body: Record<string, unknown>) {
   }
   if (!path || !path.startsWith('/') || path.startsWith('//') || /^https?:/i.test(path)) return { ok: false, error: 'API 路径必须是以 / 开头的相对路径' } as const
   if (!Number.isSafeInteger(usageUnits) || usageUnits < 0 || usageUnits > 10000) return { ok: false, error: '单次计费次数必须是 0–10000 的整数；0 表示免费调用' } as const
+  if (!isChargeRule(chargeOn)) return { ok: false, error: '扣除次数的条件无效' } as const
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 120000) return { ok: false, error: '超时时间必须在 1000–120000 毫秒之间' } as const
   if (!parameters.ok) return parameters
   if (parameters.value.some((item) => item.location === 'query' && item.name.toLowerCase() === GATEWAY_API_KEY_QUERY_PARAM)) return { ok: false, error: `Query 参数 ${GATEWAY_API_KEY_QUERY_PARAM} 由 AccessHub 网关保留` } as const
@@ -75,7 +79,7 @@ export function parseServiceApiInput(body: Record<string, unknown>) {
   if (pathParameters.some((item) => !path.includes(`{${item.name}}`) && !path.includes(`:${item.name}`))) return { ok: false, error: '每个 Path 参数都必须在上游路径中有对应占位符' } as const
   const placeholders = [...path.matchAll(/\{([A-Za-z0-9_.-]+)\}|:([A-Za-z0-9_.-]+)/g)].map((match) => match[1] || match[2])
   if (placeholders.some((name) => !pathParameters.some((item) => item.name === name))) return { ok: false, error: '上游路径中的每个占位符都必须配置为 Path 参数' } as const
-  return { ok: true, value: { code, name, description, path, method, methods, accept, requestBodyExample, parameters: parameters.value, usageUnits, timeoutMs, enabled: body.enabled !== false } } as const
+  return { ok: true, value: { code, name, description, path, method, methods, accept, requestBodyExample, parameters: parameters.value, usageUnits, chargeOn, timeoutMs, enabled: body.enabled !== false } } as const
 }
 
 export function parseServiceAuthInput(authType: ServiceAuthType, body: Record<string, unknown>): Result<ServiceAuthConfig | null> {

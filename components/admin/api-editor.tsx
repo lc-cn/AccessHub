@@ -12,10 +12,10 @@ import { Card, CopyText, DetailFallback, PageHeader } from './page'
 import { serviceHref } from './services'
 import { enabledStatus, StatusBadge } from './status'
 
-type ApiForm = { code: string; name: string; description: string; path: string; accept: string; requestBodyExample: string; methods: ServiceApi['methods']; usageUnits: string; timeoutMs: string; enabled: boolean; parameters: ServiceParameter[] }
+type ApiForm = { code: string; name: string; description: string; path: string; accept: string; requestBodyExample: string; methods: ServiceApi['methods']; usageUnits: string; chargeOn: ServiceApi['chargeOn']; timeoutMs: string; enabled: boolean; parameters: ServiceParameter[] }
 const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
-const emptyApi: ApiForm = { code: '', name: '', description: '', path: '/', accept: '', requestBodyExample: '', methods: ['POST'], usageUnits: '1', timeoutMs: '30000', enabled: true, parameters: [] }
-const formFor = (api: ServiceApi): ApiForm => ({ code: api.code, name: api.name, description: api.description, path: api.path, accept: api.accept, requestBodyExample: api.requestBodyExample, methods: api.methods, usageUnits: String(api.usageUnits), timeoutMs: String(api.timeoutMs), enabled: api.enabled, parameters: api.parameters })
+const emptyApi: ApiForm = { code: '', name: '', description: '', path: '/', accept: '', requestBodyExample: '', methods: ['POST'], usageUnits: '1', chargeOn: '2xx', timeoutMs: '30000', enabled: true, parameters: [] }
+const formFor = (api: ServiceApi): ApiForm => ({ code: api.code, name: api.name, description: api.description, path: api.path, accept: api.accept, requestBodyExample: api.requestBodyExample, methods: api.methods, usageUnits: String(api.usageUnits), chargeOn: api.chargeOn, timeoutMs: String(api.timeoutMs), enabled: api.enabled, parameters: api.parameters })
 
 /** 新增或修改一个 API。没有给出 apiId 时是新增。 */
 export function ApiEditor({ serviceId, apiId }: { serviceId: string; apiId?: string }) {
@@ -80,7 +80,9 @@ function Editor({ service, api, reload }: { service: ApiService; api?: ServiceAp
           <button type="button" onClick={() => setParameters([...form.parameters, { name: '', location: form.methods.some((method) => method !== 'GET') ? 'body' : 'query', dataType: 'string', required: false, description: '' }])} className="btn btn-secondary"><Plus size={15} aria-hidden/>添加参数</button>
         </div>
       </Card>
-      <Card title="计费"><Field label="每次调用计费次数" hint="填 0 表示免费。只有上游正常返回时才扣除，超时和出错不扣。"><input type="number" min="0" max="10000" required className="access-input tabular-nums" value={form.usageUnits} onChange={(event) => edit({ usageUnits: event.target.value })}/></Field></Card>
+      <Card title="计费"><div className="space-y-5"><Field label="每次调用计费次数" hint="填 0 表示免费。超时和出错不扣。"><input type="number" min="0" max="10000" required className="access-input tabular-nums" value={form.usageUnits} onChange={(event) => edit({ usageUnits: event.target.value })}/></Field>
+        <Field label="上游返回什么时扣除" hint={`${api ? '' : '新增的 API 默认为所有成功状态。'}202 表示上游已接受、稍后处理，扣除后即使处理失败也不会退回。`}><select className="access-input" value={form.chargeOn} onChange={(event) => edit({ chargeOn: event.target.value as ServiceApi['chargeOn'] })}><option value="2xx">所有成功状态（200–299）</option><option value="200">只有 200</option></select></Field>
+      </div></Card>
       <details className="soft-card group"><summary className="px-5 py-4 text-base font-semibold">高级设置<span className="ml-2 text-xs font-normal text-muted-foreground">超时、Accept 和请求示例</span></summary><div className="space-y-5 px-5 pb-5">
         <Field label="等待上游的最长时间（毫秒）"><input type="number" min="1000" max="120000" step="1000" required className="access-input tabular-nums" value={form.timeoutMs} onChange={(event) => edit({ timeoutMs: event.target.value })} onInvalid={(event) => { event.currentTarget.closest('details')!.open = true }}/></Field>
         <Field label="Accept 请求头（可选）" hint="留空时使用调用方传来的值"><input className="access-input font-mono" maxLength={255} value={form.accept} onChange={(event) => edit({ accept: event.target.value })} placeholder="application/json"/></Field>

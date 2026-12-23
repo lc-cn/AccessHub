@@ -26,7 +26,7 @@ the deployment finishes.
 1. `/login` returns `200`, and `/api/health` returns `200` with `{"status":"ok"}`.
 2. Unauthenticated `/api/dashboard` returns `401`.
 3. Sign in and load `/dashboard`, `/services`, and `/account/security`.
-4. Invoke one free and one billable endpoint. Only an exact upstream `200` may charge usage.
+4. Invoke one free and one billable endpoint. A failed call must never charge usage. A successful one charges according to the API's own rule: only `200`, or any `2xx`. APIs that existed before migration 0032 use only `200` until an administrator changes them.
 5. Confirm both Cloudflare Workers Builds checks succeeded for the expected commit.
 
 ## Suspend a user

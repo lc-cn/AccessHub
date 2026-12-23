@@ -37,7 +37,7 @@ async function gateway(request: Request, context: Context) {
     baseUrl: apiServices.baseUrl, authType: apiServices.authType, authConfigEncrypted: apiServices.authConfigEncrypted,
     requiredPermissionId: apiServices.requiredPermissionId,
     apiId: serviceApis.id, path: serviceApis.path, methods: serviceApis.methods, accept: serviceApis.accept, parameters: serviceApis.parameters,
-    usageUnits: serviceApis.usageUnits, timeoutMs: serviceApis.timeoutMs,
+    usageUnits: serviceApis.usageUnits, chargeOn: serviceApis.chargeOn, timeoutMs: serviceApis.timeoutMs,
   }).from(apiServices).innerJoin(serviceApis, eq(serviceApis.serviceId, apiServices.id)).where(and(eq(apiServices.code, serviceCode), eq(serviceApis.code, apiCode), eq(apiServices.enabled, true), eq(serviceApis.enabled, true))).limit(1)
   if (!target) return NextResponse.json({ error: 'api_not_found' }, { status: 404, headers: { [REQUEST_ID_HEADER]: requestId } })
   const respond = async (response: Response, detail: { upstreamStatus?: number | null; chargedUsageUnits?: number; allowanceSource?: string | null; errorCode?: string | null; outcome?: GatewayOutcome } = {}) => {
@@ -103,7 +103,7 @@ async function gateway(request: Request, context: Context) {
     return respond(NextResponse.json({ error: errorCode, usageUnits, configuredUsageUnits: target.usageUnits }, { status: timeout ? 504 : 502 }), { errorCode, chargedUsageUnits: usageUnits, outcome: 'upstream_error' })
   }
 
-  const billable = chargedUsageUnits(upstream.status, target.usageUnits) > 0
+  const billable = chargedUsageUnits(upstream.status, target.usageUnits, target.chargeOn) > 0
   const unitsCharged = billable || !await refund() ? target.usageUnits : 0
   const responseHeaders = gatewayResponseHeaders(upstream.headers, requestId)
   responseHeaders.set('x-accesshub-usage-units', String(unitsCharged))
