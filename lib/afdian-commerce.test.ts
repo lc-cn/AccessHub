@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { afdianCheckoutUrl, buildAfdianMessageRequest, buildRedemptionMessage, messageDeliveryAction, orderDurationMonths, signAfdianOpenApi } from './afdian-commerce.ts'
+import { afdianCheckoutUrl, buildAfdianMessageRequest, maskEmail, buildRedemptionMessage, messageDeliveryAction, orderDurationMonths, signAfdianOpenApi } from './afdian-commerce.ts'
 
 test('builds the documented checkout URL for a mapped plan', () => {
   assert.equal(
     afdianCheckoutUrl('202f346ab02311f1b17f52540025c377'),
     'https://afdian.com/order/create?plan_id=202f346ab02311f1b17f52540025c377&product_type=0&remark=&affiliate_code=',
   )
+})
+
+test('masks all but the start of an account name', () => {
+  assert.deepEqual(['alice@example.com', 'ab@example.com', 'a@example.com', 'odd'].map(maskEmail), ['al***@example.com', 'a***@example.com', '***@example.com', '***'])
 })
 
 test('uses the paid order month as the redeemable entitlement term', () => {

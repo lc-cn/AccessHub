@@ -59,9 +59,9 @@ export async function startCheckout(skuId: string, userId: string) {
 
 export type CheckoutState = 'waiting' | 'done' | 'code'
 
-/** `code`: paid, but the codes have to be redeemed by hand. */
+/** `code`: paid, but the codes went to the payer's Afdian messages. This never shows them. */
 export async function readCheckoutState(input: { skuId: string; userId: string; since: Date }): Promise<CheckoutState> {
-  const [paid] = await db.select({ redeemedAt: redeemCodes.redeemedAt }).from(orders).innerJoin(redeemCodes, eq(redeemCodes.orderId, orders.id))
-    .where(and(eq(orders.userId, input.userId), eq(redeemCodes.skuId, input.skuId), gte(orders.createdAt, input.since))).orderBy(desc(orders.createdAt)).limit(1)
-  return !paid ? 'waiting' : paid.redeemedAt ? 'done' : 'code'
+  const [paid] = await db.select({ redeemedBy: redeemCodes.redeemedBy }).from(orders).innerJoin(redeemCodes, eq(redeemCodes.orderId, orders.id))
+    .where(and(eq(orders.startedBy, input.userId), eq(redeemCodes.skuId, input.skuId), gte(orders.createdAt, input.since))).orderBy(desc(orders.createdAt)).limit(1)
+  return !paid ? 'waiting' : paid.redeemedBy === input.userId ? 'done' : 'code'
 }

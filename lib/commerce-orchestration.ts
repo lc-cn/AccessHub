@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { and, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
 import { afdianItemCount, resolveAfdianOrderGrants, resolveAfdianWebhookOffer, type AfdianOfferMapping } from '@/lib/afadian-benefits'
-import { buildRedemptionMessage, messageDeliveryAction, orderBuyerReference, orderDurationMonths, type AfdianMessageStatus } from '@/lib/afdian-commerce'
+import { buildReceiptMessage, buildRedemptionMessage, messageDeliveryAction, orderBuyerReference, orderDurationMonths, type AfdianMessageStatus } from '@/lib/afdian-commerce'
 import { sendAfdianPrivateMessage } from '@/lib/afdian-messenger'
 import { queryAfdianOrder } from '@/lib/afdian-orders'
 import { parseAfdianWebhook, type AfdianOrderPayload, type ParsedAfdianWebhook } from '@/lib/afdian-webhook'
@@ -15,6 +15,7 @@ import {
   orders,
   outboxEvents,
   payments,
+  projects,
   providerEvents,
   providerOfferMappings,
   redeemCodes,
@@ -22,6 +23,7 @@ import {
   subscriptionEvents,
   subscriptions,
   subscriptionPlans,
+  user,
 } from '@/lib/db/schema'
 import { legacyDurationDays, type EntitlementUnit, type RedeemKind } from '@/lib/entitlements'
 import { getCommerceQueue } from '#accesshub-platform-bindings'
@@ -326,10 +328,10 @@ async function fulfillVerifiedOrder(providerEventId: string, queryOrder: typeof 
       eq(account.providerId, 'afdian'),
       eq(account.accountId, identity.afdianUserId),
     )).limit(1)
-    // Only who bought it comes from the reference. What was bought and paid is Afdian's answer.
+    // Only who started it comes from the reference. What was bought and paid is Afdian's answer.
     const reference = orderBuyerReference(order)
     const [started] = reference ? await tx.select({ userId: buyerReferences.userId }).from(buyerReferences).where(eq(buyerReferences.reference, reference)).limit(1) : []
-    const userId = started?.userId ?? linkedAccount?.userId ?? null
+    const userId = linkedAccount?.userId ?? null
     await tx.insert(orders).values({
       id: orderId,
       providerId: 'psp-afdian',
@@ -338,6 +340,7 @@ async function fulfillVerifiedOrder(providerEventId: string, queryOrder: typeof 
       externalOfferId: identity.afdianPlanId,
       externalOfferTitle: String(order.plan_title || order.title || '').trim(),
       userId,
+      startedBy: started?.userId ?? null,
       skuId: codes[0].skuId,
       status: 'paid',
       termMonths: identity.months,
@@ -353,8 +356,11 @@ async function fulfillVerifiedOrder(providerEventId: string, queryOrder: typeof 
     }
     // Codes reference both the order and their subscription, so they go last.
     await tx.insert(redeemCodes).values(values)
-    const projectEventIds = started ? await redeemForBuyer(tx, started.userId, orderId, values) : []
-    if (projectEventIds.length === values.length) await tx.update(orders).set({ deliveryStatus: 'not_requested' }).where(eq(orders.id, orderId))
+    // An Afdian account that belongs to somebody else here is the better witness of who paid.
+    const buyerId = started && (!userId || userId === started.userId) ? started.userId : null
+    const projectEventIds = buyerId ? await redeemForBuyer(tx, buyerId, orderId, values) : []
+    // Unused codes show in the owner's order list, so the order changes hands only when none is left.
+    if (projectEventIds.length === values.length) await tx.update(orders).set({ userId: buyerId }).where(eq(orders.id, orderId))
     const completedAt = new Date()
     await tx.update(providerEvents).set({ status: 'processed', processedAt: completedAt, nextAttemptAt: null, error: null, updatedAt: completedAt }).where(eq(providerEvents.id, providerEvent.id))
     await tx.insert(activityLogs).values({ id: randomUUID(), action: 'order.received', resourceType: 'order', resourceId: orderId, detail: `afdian:${identity.outTradeNo}${unmappedSkuIds.length ? `；未配置映射、未发放的 SKU：${unmappedSkuIds.join('、')}` : ''}` })
@@ -403,7 +409,14 @@ export async function deliverAfdianProviderEvent(providerEventId: string) {
   )).limit(1)
   if (!order) throw new CommerceCommandError('fulfilled order not found', true)
   const codes = await db.select({ code: redeemCodes.code, durationValue: redeemCodes.durationValue, durationUnit: redeemCodes.durationUnit }).from(redeemCodes).where(and(eq(redeemCodes.orderId, order.id), isNull(redeemCodes.redeemedAt)))
-  if (!codes.length) return { outcome: 'not_requested' as const, orderId: order.id }
+  const credited = order.startedBy ? await db.select({ project: projects.name, name: skus.name, months: redeemCodes.durationValue, email: user.email }).from(redeemCodes)
+    .innerJoin(projects, eq(projects.id, redeemCodes.projectId)).innerJoin(skus, eq(skus.id, redeemCodes.skuId)).innerJoin(user, eq(user.id, redeemCodes.redeemedBy))
+    .where(and(eq(redeemCodes.orderId, order.id), eq(redeemCodes.redeemedBy, order.startedBy))) : []
+  if (!codes.length && !credited.length) {
+    // Redeemed before the message went out: nothing to send, and nothing to pick up again.
+    await db.update(orders).set({ deliveryStatus: 'not_requested', updatedAt: new Date() }).where(and(eq(orders.id, order.id), inArray(orders.deliveryStatus, ['pending', 'failed'])))
+    return { outcome: 'not_requested' as const, orderId: order.id }
+  }
   if (!order.externalCustomerId) throw new CommerceCommandError('order has no Afdian recipient', false)
 
   const idempotencyKey = `afdian-order-message:${order.id}`
@@ -444,7 +457,10 @@ export async function deliverAfdianProviderEvent(providerEventId: string) {
   if (!claim.send) return { outcome: claim.outcome, orderId: order.id }
 
   const siteUrl = process.env.BETTER_AUTH_URL || 'https://l2cl.link'
-  const result = await sendAfdianPrivateMessage(order.externalCustomerId, buildRedemptionMessage({ codes, siteUrl }))
+  const result = await sendAfdianPrivateMessage(order.externalCustomerId, [
+    ...(credited.length ? [buildReceiptMessage({ items: credited, email: credited[0].email })] : []),
+    ...(codes.length ? [buildRedemptionMessage({ codes, siteUrl })] : []),
+  ].join('\n\n---\n\n'))
   const completedAt = new Date()
   if (result.outcome === 'sent') {
     await db.transaction(async (tx) => {

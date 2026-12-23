@@ -8,3 +8,8 @@ CREATE TABLE "buyer_references" (
   "createdAt" timestamp NOT NULL DEFAULT now(),
   CONSTRAINT "buyer_references_user_fk" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE
 );
+
+-- Who started the purchase here. It gives no access to the order: "userId" is its owner.
+ALTER TABLE "orders" ADD COLUMN "startedBy" text;
+ALTER TABLE "orders" ADD CONSTRAINT "orders_started_by_fk" FOREIGN KEY ("startedBy") REFERENCES "user"("id") ON DELETE SET NULL;
+CREATE INDEX "orders_started_by_idx" ON "orders" ("startedBy", "createdAt") WHERE "startedBy" IS NOT NULL;

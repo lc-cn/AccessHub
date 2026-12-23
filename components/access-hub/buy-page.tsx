@@ -40,10 +40,10 @@ export function BuyPage({ projectName, siteUrl, items, account, linked, path, si
     <div role="status">
       <Tile tone={state === 'done' ? 'success' : 'tone'}>{state === 'done' ? <CircleCheck size={19} aria-hidden/> : state === 'code' ? <TicketCheck size={19} aria-hidden/> : <LoaderCircle size={19} aria-hidden className="animate-spin motion-reduce:animate-none"/>}</Tile>
       <h1 ref={heading} tabIndex={-1} className="mt-5 text-xl font-semibold outline-none [overflow-wrap:anywhere]">{state === 'done' ? '付款成功，已经到账' : state === 'code' ? '付款成功，还差一步兑换' : '在爱发电完成付款'}</h1>
-      <p className="mt-1 text-sm text-muted-foreground">{state === 'done' ? `“${projectName}”已收到这次购买，回去就能继续使用。` : state === 'code' ? '这次没能自动到账。打开订单，用里面的兑换码兑换即可。' : '付款页已在新标签页打开。付款后不用操作，这里会自动更新，通常不到一分钟。'}</p>
+      <p className="mt-1 text-sm text-muted-foreground">{state === 'done' ? `“${projectName}”已收到这次购买，回去就能继续使用。` : state === 'code' ? '这次没能自动到账。兑换码已发到付款账号的爱发电私信，用它兑换即可。' : '付款页已在新标签页打开。付款后不用操作，这里会自动更新，通常不到一分钟。'}</p>
     </div>
     <div className="mt-6 flex flex-col gap-2">
-      {state === 'code' && <Link href="/account/orders" className="btn btn-primary min-h-12">查看我的订单<ArrowRight size={15} aria-hidden/></Link>}
+      {state === 'code' && <Link href="/redeem-codes" className="btn btn-primary min-h-12">去兑换<ArrowRight size={15} aria-hidden/></Link>}
       {state === 'done' && siteUrl && <a href={siteUrl} rel="noreferrer" className="btn btn-primary min-h-12">返回 {projectName}<ArrowRight size={15} aria-hidden/></a>}
       {state === 'waiting' && <><a href={`/api/buy?sku=${encodeURIComponent(paying)}`} target="_blank" rel="noreferrer" className="btn btn-secondary min-h-12">重新打开付款页<ExternalLink size={15} aria-hidden/></a><button type="button" onClick={() => setPaying(null)} className="btn btn-ghost">返回修改</button></>}
     </div>

@@ -26,7 +26,7 @@ before(async () => {
   const query = (text: string) => database.client.query(text)
   await query(`INSERT INTO "user" ("id", "name", "email") VALUES ('admin', 'A', 'a'), ('buyer', 'B', 'b'), ('unlinked', 'U', 'u'), ('paused', 'P', 'p')`)
   await query(`UPDATE "user" SET "suspendedAt" = now() WHERE "id" = 'paused'`)
-  await query(`INSERT INTO "account" ("id", "accountId", "providerId", "userId") VALUES ('1', 'sub-1', 'profilehub', 'buyer'), ('2', 'sub-2', 'profilehub', 'paused')`)
+  await query(`INSERT INTO "account" ("id", "accountId", "providerId", "userId") VALUES ('1', 'sub-1', 'profilehub', 'buyer'), ('2', 'sub-2', 'profilehub', 'paused'), ('3', 'linked-afdian', 'afdian', 'admin')`)
   await query(`INSERT INTO "projects" ("id", "code", "name") VALUES ('shop', 'shop', 'Shop'), ('other', 'other', 'Other')`)
   await query(`INSERT INTO "subscription_plans" ("id", "name", "rank") VALUES ('pro', 'Pro', 100)`)
   await query(`INSERT INTO "skus" ("id", "code", "name", "kind", "projectId", "externalProduct", "durationValue", "active") VALUES
@@ -38,14 +38,15 @@ before(async () => {
 })
 after(() => { globalThis.fetch = realFetch; return database?.drop() })
 
-const reference = async (userId: string) => new URL((await storefront.startCheckout('h1', userId))!).searchParams.get('custom_order_id')!
-const pay = async (outTradeNo: string, changes: Record<string, unknown>) => {
+const reference = async (userId: string) => new URL((await storefront.startCheckout('h1', userId))!).searchParams.get('remark')!
+const pay = async (outTradeNo: string, changes: Record<string, unknown>, beforeDelivery?: () => Promise<unknown>) => {
   const order = { out_trade_no: outTradeNo, status: 2, user_id: 'payer', plan_id: 'offer-1', month: 2, total_amount: '60.00', sku_detail: [], ...changes }
-  const raw = JSON.stringify({ data: { type: 'order', order: { ...order, remark: '', custom_order_id: '' } } })
+  const raw = JSON.stringify({ data: { type: 'order', order: { ...order, remark: '' } } })
   const { providerEventId } = await commerce.recordAfdianProviderEvent(raw, parseAfdianWebhook(raw) as PaidAfdianOrder)
   const queryOrder = async (id: string) => readAfdianOrderResponse({ ec: 200, data: { list: [order] } }, id)
   messages = []
   const result = await commerce.fulfillAfdianProviderEvent(providerEventId, { queryOrder })
+  await beforeDelivery?.()
   const delivery = await commerce.deliverAfdianProviderEvent(providerEventId)
   return { ...result, delivery: delivery.outcome, again: () => commerce.fulfillAfdianProviderEvent(providerEventId, { queryOrder }) }
 }
@@ -68,7 +69,7 @@ test('the purchase page offers only what can be paid for', async () => {
   for (const sku of ['h12', 'old', 'plan', '']) assert.equal(await storefront.startCheckout(sku, 'buyer'), null)
 })
 
-test('a user keeps one reference, sent in both fields', async () => {
+test('a user keeps one reference, which the payer can see', async () => {
   const [first, second] = await Promise.all([1, 2].map(() => storefront.startCheckout('h1', 'buyer')))
   assert.equal(first, second)
   const url = new URL(first!)
@@ -79,10 +80,12 @@ test('a user keeps one reference, sent in both fields', async () => {
 
 test('a purchase started here reaches the project without a code, once', async () => {
   assert.equal(await storefront.readCheckoutState({ skuId: 'h1', userId: 'buyer', since: start }), 'waiting')
-  const paid = await pay('auto', { custom_order_id: await reference('buyer') })
+  const paid = await pay('auto', { remark: await reference('buyer') })
   assert.equal(paid.projectEventIds.length, 1)
-  assert.equal(paid.delivery, 'not_requested')
-  assert.deepEqual(messages, [])
+  assert.equal(paid.delivery, 'sent')
+  assert.equal(messages.length, 1)
+  assert.match(messages[0], /Shop：Monthly，2 个月/)
+  assert.doesNotMatch(messages[0], /兑换码/)
   const [event] = await events(paid.orderId)
   assert.deepEqual([event.product, event.months, event.amount, event.buyer], ['basic', 2, '60.00', { issuer: 'https://id.example', subject: 'sub-1' }])
   assert.deepEqual(await codes(paid.orderId), ['buyer'])
@@ -100,7 +103,8 @@ test('the reference is found in an edited remark', async () => {
 test('without a usable buyer the code is sent as before', async () => {
   for (const [name, changes, owner] of [
     ['none', { remark: '你好' }, null], ['unknown', { remark: `AH-${'0'.repeat(24)}` }, null],
-    ['unlinked', { remark: await reference('unlinked') }, 'unlinked'], ['paused', { remark: await reference('paused') }, 'paused'],
+    ['unlinked', { remark: await reference('unlinked') }, null], ['paused', { remark: await reference('paused') }, null],
+    ['other-account', { user_id: 'linked-afdian', remark: await reference('buyer') }, 'admin'], ['hidden-field', { custom_order_id: await reference('buyer') }, null],
   ] as const) {
     const paid = await pay(`fallback-${name}`, changes)
     assert.equal(paid.delivery, 'sent', name)
@@ -125,4 +129,13 @@ test('a disabled project loses neither the order nor an event number', async () 
 test('a plan bought with a reference still sends its code', async () => {
   const paid = await pay('plan', { plan_id: 'offer-plan', remark: await reference('buyer') })
   assert.deepEqual([paid.delivery, await codes(paid.orderId)], ['sent', [null]])
+  const { rows: [order] } = await database.client.query('SELECT "userId", "startedBy" FROM "orders" WHERE "id" = $1', [paid.orderId])
+  assert.deepEqual([order.userId, order.startedBy], [null, 'buyer'])
+})
+
+test('a code redeemed before its message is not picked up again', async () => {
+  const paid = await pay('by-hand', {}, () => database.client.query(`UPDATE "redeem_codes" SET "redeemedAt" = now(), "redeemedBy" = 'buyer' WHERE "orderId" IN (SELECT "id" FROM "orders" WHERE "externalOrderId" = 'by-hand')`))
+  assert.deepEqual([paid.delivery, messages], ['not_requested', []])
+  const { rows: [order] } = await database.client.query('SELECT "deliveryStatus" FROM "orders" WHERE "id" = $1', [paid.orderId])
+  assert.equal(order.deliveryStatus, 'not_requested')
 })

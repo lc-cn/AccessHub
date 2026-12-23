@@ -285,6 +285,7 @@ CREATE TABLE "orders" (
   "externalOfferId" text,
   "externalOfferTitle" text NOT NULL DEFAULT '',
   "userId" text,
+  "startedBy" text,
   "skuId" text,
   "status" text NOT NULL DEFAULT 'pending',
   "termMonths" integer NOT NULL DEFAULT 1,
@@ -302,10 +303,12 @@ CREATE TABLE "orders" (
   CONSTRAINT "orders_delivery_status_valid" CHECK ("deliveryStatus" IN ('pending', 'sending', 'sent', 'failed', 'unknown', 'not_requested')),
   CONSTRAINT "orders_provider_fk" FOREIGN KEY ("providerId") REFERENCES "payment_providers"("id"),
   CONSTRAINT "orders_user_fk" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE SET NULL,
+  CONSTRAINT "orders_started_by_fk" FOREIGN KEY ("startedBy") REFERENCES "user"("id") ON DELETE SET NULL,
   CONSTRAINT "orders_sku_fk" FOREIGN KEY ("skuId") REFERENCES "skus"("id") ON DELETE SET NULL
 );
 CREATE UNIQUE INDEX "orders_provider_external_unique" ON "orders" ("providerId", "externalOrderId") WHERE "externalOrderId" IS NOT NULL;
 CREATE INDEX "orders_created_idx" ON "orders" ("createdAt" DESC);
+CREATE INDEX "orders_started_by_idx" ON "orders" ("startedBy", "createdAt") WHERE "startedBy" IS NOT NULL;
 
 CREATE TABLE "payments" (
   "id" text PRIMARY KEY,
