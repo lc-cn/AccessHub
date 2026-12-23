@@ -121,3 +121,12 @@ test('service base URLs cannot name a local or private address in any notation',
   assert.equal(accepts('https://[::ffff:8.8.8.8]/'), true)
   assert.equal(accepts('https://api.example.com/v1'), true)
 })
+
+test('new APIs charge for every success unless told otherwise, and edits keep the stored rule', () => {
+  const input = { code: 'jobs', name: 'Jobs', path: '/jobs', methods: ['POST'], usageUnits: 1, parameters: [] }
+  const ruleOf = (...args: Parameters<typeof parseServiceApiInput>) => { const parsed = parseServiceApiInput(...args); return parsed.ok && parsed.value.chargeOn }
+  assert.equal(ruleOf(input), '2xx')
+  assert.equal(ruleOf(input, '200'), '200')
+  assert.equal(ruleOf({ ...input, chargeOn: '2xx' }, '200'), '2xx')
+  for (const chargeOn of ['', 200, 'all']) assert.equal(ruleOf({ ...input, chargeOn }), false)
+})

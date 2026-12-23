@@ -1,4 +1,4 @@
--- baseline-through: 0031_redeem_limits_and_credential_overlap.sql
+-- baseline-through: 0032_service_api_charge_rule.sql
 --
 -- AccessHub 空库基线：一次建出 drizzle/ 下全部增量迁移执行完之后的最终结构。
 -- 这不是增量迁移，只能用于空数据库：
@@ -562,6 +562,7 @@ CREATE TABLE "service_apis" (
   "requestBodyExample" text NOT NULL DEFAULT '',
   "parameters" jsonb NOT NULL DEFAULT '[]'::jsonb,
   "usageUnits" integer NOT NULL DEFAULT 1,
+  "chargeOn" text NOT NULL DEFAULT '200',
   "timeoutMs" integer NOT NULL DEFAULT 30000,
   "enabled" boolean NOT NULL DEFAULT true,
   "createdAt" timestamp NOT NULL DEFAULT now(),
@@ -572,6 +573,7 @@ CREATE TABLE "service_apis" (
     AND "methods" <@ ARRAY['GET', 'POST', 'PUT', 'PATCH', 'DELETE']::text[]
   ),
   CONSTRAINT "service_apis_usage_units_valid" CHECK ("usageUnits" >= 0),
+  CONSTRAINT "service_apis_charge_on_valid" CHECK ("chargeOn" IN ('200', '2xx')),
   CONSTRAINT "service_apis_timeout_valid" CHECK ("timeoutMs" BETWEEN 100 AND 120000),
   CONSTRAINT "service_apis_service_fk" FOREIGN KEY ("serviceId") REFERENCES "api_services"("id") ON DELETE CASCADE
 );

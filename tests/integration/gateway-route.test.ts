@@ -108,6 +108,27 @@ test('a browser session cookie is not a gateway credential and content is sandbo
   assert.equal(response.headers.get('cache-control'), 'private, no-store')
 })
 
+test('each API decides which successful answers use up allowance', async () => {
+  // The seeded row has no explicit rule, like every API that existed before the setting.
+  for (const [rule, charged] of [[null, 0], ['200', 0], ['2xx', 1]] as const) {
+    if (rule) await database.client.query(`UPDATE "service_apis" SET "chargeOn" = $1 WHERE "id" = 'demo-ping'`, [rule])
+    for (const status of [201, 202, 204]) {
+      const { call, used } = await createCaller()
+      const response = await call(`?status=${status}`)
+      assert.equal(response.status, status)
+      assert.equal(response.headers.get('x-accesshub-usage-units'), String(charged))
+      assert.equal(await used(), charged)
+    }
+    const { call, used } = await createCaller()
+    for (const status of [304, 404, 500]) await call(`?status=${status}`)
+    assert.equal(await used(), 0)
+    await call()
+    assert.equal(await used(), 1)
+  }
+  await assert.rejects(database.client.query(`UPDATE "service_apis" SET "chargeOn" = 'any' WHERE "id" = 'demo-ping'`), /service_apis_charge_on_valid/)
+  await database.client.query(`UPDATE "service_apis" SET "chargeOn" = '200' WHERE "id" = 'demo-ping'`)
+})
+
 async function keyHeader(userId: string) {
   const { token } = await createApiKey(userId, { name: 'second', expiresAt: null })
   return { authorization: `Bearer ${token}` }
